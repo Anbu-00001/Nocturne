@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import tempfile
@@ -23,6 +24,27 @@ def ist(text: str) -> int:
 
 def event(start: int, end: int, **data) -> dict:
     return {"timestamp": aw.iso(start), "duration": (end - start) / 1000, "data": data}
+
+
+class Restore(unittest.TestCase):
+    NIGHT = {"night": "2026-09-05", "source": "INFERRED", "confidence": 0.412}
+
+    def test_both_kinds_of_backup_give_the_file_the_phone_takes(self):
+        later = event(ist("2026-09-07T01:00"), ist("2026-09-07T08:30"), night="2026-09-06", source="USER_REPORTED", confidence=1.0)
+        night = event(ist("2026-09-05T23:10"), ist("2026-09-06T06:30"), **self.NIGHT)
+        session = event(ist("2026-09-05T20:00"), ist("2026-09-05T20:01"), kind="SHORT")
+        plain = json.dumps([later, night, session])
+        export = json.dumps({"buckets": {"nocturne-sleep_x": {"id": "nocturne-sleep_x", "events": [later, night]}}})
+        for text in (plain, export):
+            lines = aw.restore_file(aw.sleep_backup(text)).splitlines()
+            self.assertEqual("dateOfNight,onsetTs,wakeTs,confidence,source,utcOffsetMinutes", lines[0])
+            self.assertEqual(3, len(lines))
+            self.assertTrue(lines[1].startswith(f"2026-09-05,{ist('2026-09-05T23:10')},{ist('2026-09-06T06:30')},0.412,INFERRED,"))
+            self.assertTrue(lines[2].startswith("2026-09-06,"))
+
+    def test_the_header_is_the_one_the_phone_checks(self):
+        source = REPO / "data/src/main/kotlin/io/github/anbu00001/nocturne/data/RestoredNights.kt"
+        self.assertIn(aw.restore_file([]).strip(), source.read_text())
 
 
 class Timestamps(unittest.TestCase):

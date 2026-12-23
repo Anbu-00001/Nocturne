@@ -105,6 +105,96 @@ class NightRecomputerTest {
         assertEquals(((tagged.startTs - ist("2026-09-06", "00:30")) / MINUTE).toInt(), tagged.sleepOnsetOffsetMin)
     }
 
+    @Test
+    fun restoredNightsStandBeforeThePhonesOwnHistoryAndSurviveEveryRecompute() = runTest {
+        seedTwelveNights()
+        val nights = NightRecomputer(db)
+        nights.recomputeAll(SleepConfig())
+        val own = db.sleep().nights()
+        db.sleep().upsertRestored(tenRestored())
+        nights.recomputeAll(SleepConfig())
+        val full = db.sleep().nights()
+        assertEquals((10..19).map { "2026-08-$it" }, full.map { it.dateOfNight }.filter { it < "2026-08-31" })
+
+        val estimated = full.single { it.dateOfNight == "2026-08-10" }
+        assertEquals(SleepSource.INFERRED, estimated.source)
+        assertEquals(ist("2026-08-10", "23:30"), estimated.estimatedSleepOnset)
+        assertEquals(0.8f, estimated.confidence)
+        val theirs = full.single { it.dateOfNight == "2026-08-11" }
+        assertEquals(SleepSource.USER_REPORTED, theirs.source)
+        assertEquals(1f, theirs.confidence)
+        assertEquals(null, theirs.inferredSleepOnset)
+
+        // The restored copy of a night this phone recorded itself is not used.
+        db.sleep().upsertRestored(listOf(restored("2026-09-05", userReported = true)))
+        nights.recomputeAll(SleepConfig())
+        assertEquals(full, db.sleep().nights())
+        assertEquals(own.map { it.dateOfNight }, full.map { it.dateOfNight }.filter { it >= "2026-08-31" })
+
+        // Incremental runs, from inside the phone's history and from its very start, write the same rows.
+        for (from in listOf(ist("2026-09-09", "20:00"), ist("2026-09-01", "12:00"))) {
+            nights.recomputeFrom(from, SleepConfig())
+            assertEquals(full, db.sleep().nights())
+        }
+    }
+
+    @Test
+    fun restoredNightsAreThereBeforeTheFirstHarvest() = runTest {
+        db.sleep().upsertRestored(tenRestored())
+        NightRecomputer(db).recomputeAll(SleepConfig())
+        assertEquals(10, db.sleep().nights().size)
+        seedTwelveNights()
+        NightRecomputer(db).recomputeFrom(ist("2026-09-01", "12:00"), SleepConfig())
+        val incremental = db.sleep().nights()
+        NightRecomputer(db).recomputeAll(SleepConfig())
+        assertEquals(db.sleep().nights(), incremental)
+        assertTrue(incremental.size > 20)
+    }
+
+    @Test
+    fun theUserCanCorrectARestoredNightAndTakeItBack() = runTest {
+        seedTwelveNights()
+        db.sleep().upsertRestored(tenRestored())
+        val nights = NightRecomputer(db)
+        nights.recomputeAll(SleepConfig())
+        val before = db.sleep().nights()
+        db.sleep().upsertReport(SleepReportEntity("2026-08-10", ist("2026-08-11", "01:00"), ist("2026-08-11", "09:00"), 330, 0))
+        nights.recomputeAll(SleepConfig())
+        val corrected = db.sleep().nights().single { it.dateOfNight == "2026-08-10" }
+        assertEquals(ist("2026-08-11", "01:00"), corrected.estimatedSleepOnset)
+        assertEquals(ist("2026-08-10", "23:30"), corrected.inferredSleepOnset)
+        db.sleep().deleteReport("2026-08-10")
+        nights.recomputeAll(SleepConfig())
+        assertEquals(before, db.sleep().nights())
+    }
+
+    @Test
+    fun rivalTimesAreStored() = runTest {
+        // Two quiet stretches in one night, 21:00 to 02:00 and 03:00 to 09:00: either could be the sleep.
+        val rows = ArrayList<SessionEntity>()
+        fun use(from: Long, to: Long) = generateSequence(from) { it + 10 * MINUTE }.takeWhile { it <= to }.forEach { rows += session(it) }
+        use(ist("2026-09-01", "18:00"), ist("2026-09-01", "21:00"))
+        use(ist("2026-09-02", "02:00"), ist("2026-09-02", "03:00"))
+        use(ist("2026-09-02", "09:00"), ist("2026-09-02", "14:00"))
+        db.sessions().insertAll(rows)
+        db.rawEvents().insertAll(
+            listOf("2026-09-01", "2026-09-04").map {
+                RawEvent(timestamp = ist(it, "12:00"), utcOffsetMinutes = 330, eventType = 15, packageName = "android")
+            },
+        )
+        NightRecomputer(db).recomputeAll(SleepConfig())
+        val night = db.sleep().night("2026-09-01")!!
+        assertNotNull(night.estimatedSleepOnset)
+        assertNotNull(night.rivalSleepOnset)
+        assertTrue(kotlin.math.abs(night.rivalSleepOnset!! - night.inferredSleepOnset!!) > HOUR)
+    }
+
+    private fun restored(date: String, userReported: Boolean) = RestoredNightEntity(
+        date, ist(date, "23:30"), ist(date, "23:30") + 7 * HOUR, if (userReported) 1.0 else 0.8, userReported, 330,
+    )
+
+    private fun tenRestored() = (10..19).map { restored("2026-08-$it", userReported = it % 2 == 1) }
+
     /** Twelve nights: phone use every 10 min for 3 h before bed (23:00 plus 5 min a night) and 4 h from 8.5 h after. */
     private suspend fun seedTwelveNights() {
         val rows = ArrayList<SessionEntity>()

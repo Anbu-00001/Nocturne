@@ -16,7 +16,8 @@ import androidx.room.migration.Migration
  * (Phase 3a) adds reflections.source and drops schema 4's raw_events copy ([MIGRATION_5_6]). Schema 7 (Phase 4) adds
  * laptop use and each night's laptop minutes ([MIGRATION_6_7]). Schema 8 (Phase 6) only adds laptop_gaps and each night's
  * unrecorded laptop minutes, which AutoMigration handles. Schema 9 only adds sleep_reports.confirmed (the one-tap "About
- * right"), AutoMigration too. Schema 10 only adds laptop_music, likewise.
+ * right"), AutoMigration too. Schema 10 only adds laptop_music, likewise. Schema 11 only adds
+ * restored_nights and each night's rival times, likewise.
  * MigrationTest builds each earlier schema from its JSON and opens it, and each migration is run against
  * a copy of the database pulled from the phone before installing.
  */
@@ -40,10 +41,11 @@ import androidx.room.migration.Migration
         LaptopHostEntity::class,
         LaptopGapEntity::class,
         LaptopMusicEntity::class,
+        RestoredNightEntity::class,
     ],
-    version = 10,
+    version = NocturneDatabase.VERSION,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11)],
 )
 abstract class NocturneDatabase : RoomDatabase() {
     abstract fun rawEvents(): RawEventDao
@@ -58,6 +60,7 @@ abstract class NocturneDatabase : RoomDatabase() {
 
     companion object {
         const val FILE_NAME = "nocturne.db"
+        const val VERSION = 11
 
         /** Every hand-written migration; each builder of this database must add them. */
         val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)

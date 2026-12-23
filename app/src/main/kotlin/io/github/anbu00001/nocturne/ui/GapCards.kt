@@ -37,81 +37,6 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-/**
- * Spec §7: the one-tap card, above every tab. It is looked for once each time Nocturne comes to the front, after that
- * visit's harvest, so the gap that just ended is known. It never appears as a notification.
- */
-@Composable
-fun GapCardHost(app: NocturneApp, harvest: Job?) {
-    var card by remember { mutableStateOf<Reflections.Card?>(null) }
-    var laptopMs by remember { mutableStateOf(0L) }
-    var answered by remember { mutableStateOf<GapLabel?>(null) }
-    LaunchedEffect(harvest) {
-        harvest?.join()
-        // An answered card is not offered again, so each visit starts from what the rules say now.
-        val (found, atLaptop) = withContext(Dispatchers.IO) {
-            val next = app.reflections.card(app.deviceProfile.sleepConfig())
-            next to (next?.let { app.reflections.laptopMs(it.gap) } ?: 0L)
-        }
-        card = found
-        laptopMs = atLaptop
-        answered = null
-    }
-    val shown = card ?: return
-    val offset = currentOffsetMinutes()
-    Card(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(Tone.Reflect.phoneDown(clockText(shown.gap.startTs, offset), clockText(shown.gap.endTs, offset)), style = MaterialTheme.typography.titleMedium)
-            if (laptopMs >= LocalClock.MINUTE_MS) {
-                Text(Tone.Reflect.atLaptop(Tone.duration(laptopMs)), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            val label = answered
-            if (label == null) {
-                LabelButtons { chosen ->
-                    answered = chosen
-                    app.appScope.launch { app.reflections.answer(shown.reflectionId, chosen) }
-                }
-                TextButton(
-                    onClick = {
-                        card = null
-                        app.appScope.launch { app.reflections.dismiss(shown.reflectionId) }
-                    },
-                    modifier = Modifier.align(Alignment.End),
-                ) { Text(Tone.Reflect.DISMISS) }
-            } else {
-                AnsweredCard(label, onNote = { note -> app.appScope.launch { app.reflections.note(shown.reflectionId, note) } }, onDone = { card = null })
-            }
-        }
-    }
-}
-
-/** After the tap: the note is behind a button, and the field never takes focus by itself (rule 4). */
-@Composable
-private fun AnsweredCard(label: GapLabel, onNote: (String) -> Unit, onDone: () -> Unit) {
-    var writing by rememberSaveable { mutableStateOf(false) }
-    var note by rememberSaveable { mutableStateOf("") }
-    Text(Tone.Reflect.labelled(Tone.Reflect.label(label)), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (writing) {
-        OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text(Tone.Reflect.NOTE_FIELD) }, modifier = Modifier.fillMaxWidth())
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (writing) {
-            TextButton(onClick = {
-                onNote(note)
-                onDone()
-            }) { Text(Tone.Reflect.SAVE_NOTE) }
-        } else {
-            TextButton(onClick = { writing = true }) { Text(Tone.Reflect.ADD_NOTE) }
-        }
-        TextButton(onClick = onDone) { Text(Tone.Reflect.DONE) }
-    }
-}
-
 @Composable
 private fun LabelButtons(onLabel: (GapLabel) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -125,7 +50,7 @@ private fun LabelButtons(onLabel: (GapLabel) -> Unit) {
     }
 }
 
-/** Rule 5 in Patterns: the week's labelled time, and a quiet way to label the gaps no card asked about. */
+/** Rule 5 in Details: the week's labelled time, and a quiet way to label the gaps no card asked about. */
 @Composable
 fun GapsSection(app: NocturneApp) {
     var unlabelled by remember { mutableStateOf<List<PhoneDownGap>?>(null) }
@@ -144,7 +69,7 @@ fun GapsSection(app: NocturneApp) {
     val gaps = unlabelled ?: return
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val offset = currentOffsetMinutes()
-    Text(Tone.Reflect.WEEK, style = MaterialTheme.typography.titleMedium)
+    SectionTitle(Tone.Reflect.WEEK, Tone.Reflect.WEEK_NOTE)
     for (label in GapLabel.entries) {
         totals[label]?.let { Text(Tone.Reflect.labelledTime(Tone.Reflect.label(label), Tone.duration(it))) }
     }
@@ -173,10 +98,4 @@ fun GapsSection(app: NocturneApp) {
             }
         }
     }
-    Text(Tone.Reflect.WEEK_NOTE, style = MaterialTheme.typography.bodySmall, color = muted)
 }
-
-private val dayFormat = DateTimeFormatter.ofPattern("EEE d MMM")
-
-fun dayText(ts: Long, offsetMinutes: Int): String =
-    LocalDate.ofEpochDay(Math.floorDiv(LocalClock.localMillis(ts, offsetMinutes), LocalClock.DAY_MS)).format(dayFormat)

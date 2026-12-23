@@ -55,7 +55,7 @@ fun FocusScreen(app: NocturneApp) {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val timer = running
@@ -87,7 +87,7 @@ fun FocusScreen(app: NocturneApp) {
         val weekFrom = System.currentTimeMillis() - 7 * LocalClock.DAY_MS
         val week = blocks.filter { it.startTs >= weekFrom }
         if (week.isNotEmpty()) Text(Tone.Focus.week(week.size, week.sumOf { it.interruptionCount }))
-        Text(Tone.Focus.HISTORY, style = MaterialTheme.typography.titleMedium)
+        SectionTitle(Tone.Focus.HISTORY, Tone.Focus.COUNT_NOTE)
         if (blocks.isEmpty()) {
             Text(Tone.Focus.NO_BLOCKS, color = muted)
         } else {
@@ -103,7 +103,6 @@ fun FocusScreen(app: NocturneApp) {
                 )
             }
         }
-        Text(Tone.Focus.COUNT_NOTE, style = MaterialTheme.typography.bodySmall, color = muted)
     }
 }
 

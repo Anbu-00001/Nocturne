@@ -55,7 +55,7 @@
             android:exported="false" />
 
         <!-- The home-screen widget. Exported because the launcher's widget host sends APPWIDGET_UPDATE; it acts on nothing
-             else. Its "About right" tap goes to WidgetConfirmReceiver, which is not exported. -->
+             else. Its taps go to WidgetTapReceiver, which is not exported. -->
         <receiver
             android:name=".widget.NocturneWidget"
             android:exported="true"
@@ -68,7 +68,7 @@
                 android:resource="@xml/widget_info" />
         </receiver>
         <receiver
-            android:name=".widget.WidgetConfirmReceiver"
+            android:name=".widget.WidgetTapReceiver"
             android:exported="false" />
         <!-- A tap in the evening check-in notification; not exported, so only Nocturne's own PendingIntents reach it. -->
         <receiver

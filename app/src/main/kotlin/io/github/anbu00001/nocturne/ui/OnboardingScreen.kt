@@ -1,5 +1,7 @@
 package io.github.anbu00001.nocturne.ui
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -19,7 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.anbu00001.nocturne.tone.Brief
 import io.github.anbu00001.nocturne.tone.Tone
+import io.github.anbu00001.nocturne.widget.NocturneWidget
 
 @Composable
 fun OnboardingScreen(usageAccess: Boolean, batteryExempt: Boolean, onContinue: () -> Unit) {
@@ -61,6 +65,15 @@ fun OnboardingScreen(usageAccess: Boolean, batteryExempt: Boolean, onContinue: (
                 OutlinedButton(onClick = { SystemAccess.openAppInfo(context) }) { Text(Tone.Onboarding.OPEN_APP_INFO) }
                 TextButton(onClick = { SystemAccess.openUrl(context, Tone.Onboarding.VENDOR_LINK) }) {
                     Text(Tone.Onboarding.VENDOR_LINK_LABEL)
+                }
+            }
+
+            if (canAddWidget(context)) {
+                Step(Tone.Onboarding.STEP_WIDGET) {
+                    Text(Tone.Onboarding.WIDGET_BODY)
+                    OutlinedButton(onClick = { AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, NocturneWidget::class.java), null, null) }) {
+                        Text(Brief.Settings.WIDGET)
+                    }
                 }
             }
 

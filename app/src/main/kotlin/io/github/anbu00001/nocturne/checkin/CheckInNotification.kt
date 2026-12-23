@@ -21,6 +21,7 @@ import io.github.anbu00001.nocturne.core.mind.CheckIn
 import io.github.anbu00001.nocturne.core.mind.CheckInReminder
 import io.github.anbu00001.nocturne.core.time.LocalClock
 import io.github.anbu00001.nocturne.data.CheckIns
+import io.github.anbu00001.nocturne.tone.Brief
 import io.github.anbu00001.nocturne.tone.Tone
 import java.time.Instant
 import java.time.LocalDate
@@ -29,8 +30,8 @@ import java.time.ZoneId
 /**
  * The evening check-in notification ([CheckInReminder] says when). Silent: a low-importance channel and setSilent, so
  * no sound, no vibration and no heads-up; it sits in the shade until answered, dismissed or 04:00. Expanded, it holds
- * the same five by five field as Tonight, and a tap there is saved through [NocturneApp.saveCheckIn], the path Tonight
- * uses; the notification then offers the optional tension row and goes. Collapsed, a tap opens Tonight.
+ * the same five by five field as Night in the evening, and a tap there is saved through [NocturneApp.saveCheckIn], the
+ * same path; the notification then offers the optional tension row and goes. Collapsed, a tap opens Night.
  */
 object CheckInNotification {
     private const val CHANNEL_ID = "checkin"
@@ -61,9 +62,12 @@ object CheckInNotification {
     /** The five by five field. False when notifications are not allowed, so the day is not marked as asked. */
     fun post(context: Context, now: Long = System.currentTimeMillis()): Boolean {
         if (!allowed(context)) return false
-        val big = frame(context, Tone.Mind.CHECK_IN_HINT)
-        big.setTextViewText(R.id.checkin_top, Tone.Mind.AXIS_ENERGY_HIGH)
-        big.setTextViewText(R.id.checkin_bottom, Tone.Mind.NOTIFY_AXES)
+        // The notification's own title already asks the question.
+        val big = frame(context, null)
+        big.setTextViewText(R.id.checkin_top, Brief.Evening.LIVELY)
+        big.setTextViewText(R.id.checkin_bottom_left, Brief.Evening.ROUGH)
+        big.setTextViewText(R.id.checkin_bottom, Brief.Evening.DRAINED)
+        big.setTextViewText(R.id.checkin_bottom_right, Brief.Evening.GOOD)
         for (energy in 5 downTo 1) {
             val row = RemoteViews(context.packageName, R.layout.notification_checkin_row)
             for (pleasant in 1..5) row.addView(R.id.checkin_row, tile(context, "", tap(context, pleasant * 10 + energy, pleasant, energy, null)))
@@ -78,7 +82,7 @@ object CheckInNotification {
         if (!allowed(context)) return
         val big = frame(context, Tone.Mind.NOTIFY_TENSION)
         big.setViewVisibility(R.id.checkin_top, View.GONE)
-        big.setViewVisibility(R.id.checkin_bottom, View.GONE)
+        big.setViewVisibility(R.id.checkin_axis, View.GONE)
         val row = RemoteViews(context.packageName, R.layout.notification_checkin_row)
         for (tension in 1..5) {
             row.addView(R.id.checkin_row, tile(context, tension.toString(), tap(context, 100 + tension, picked.pleasant, picked.energy, tension)))
@@ -106,11 +110,11 @@ object CheckInNotification {
             NOTIFICATION_ID,
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(context.applicationInfo.icon)
-                .setContentTitle(Tone.Mind.CHECK_IN_TITLE)
+                .setContentTitle(Brief.Evening.ASK)
                 .setContentText(text)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
                 .setCustomBigContentView(big)
-                .setContentIntent(openTonight(context))
+                .setContentIntent(openNight(context))
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
@@ -120,8 +124,9 @@ object CheckInNotification {
         )
     }
 
-    private fun frame(context: Context, hint: String) = RemoteViews(context.packageName, R.layout.notification_checkin).apply {
-        setTextViewText(R.id.checkin_hint, hint)
+    private fun frame(context: Context, hint: String?) = RemoteViews(context.packageName, R.layout.notification_checkin).apply {
+        setViewVisibility(R.id.checkin_hint, if (hint == null) View.GONE else View.VISIBLE)
+        if (hint != null) setTextViewText(R.id.checkin_hint, hint)
     }
 
     private fun tile(context: Context, text: String, onTap: PendingIntent) = RemoteViews(context.packageName, R.layout.notification_checkin_tile).apply {
@@ -146,7 +151,7 @@ object CheckInNotification {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun openTonight(context: Context): PendingIntent = PendingIntent.getActivity(
+    private fun openNight(context: Context): PendingIntent = PendingIntent.getActivity(
         context,
         REQUEST_OPEN,
         Intent(context, MainActivity::class.java)

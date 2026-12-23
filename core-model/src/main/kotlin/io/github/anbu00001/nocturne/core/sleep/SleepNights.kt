@@ -178,7 +178,7 @@ object SleepNights {
         return fresh.zip(sortedInputs) { night, input -> finalise(night, offsets, input.sessions, config) }
     }
 
-    internal fun finalise(night: NightSleep, offsets: CorrectiveOffsets, sessions: List<NightSession>, config: SleepConfig): NightSleep {
+    fun finalise(night: NightSleep, offsets: CorrectiveOffsets, sessions: List<NightSession>, config: SleepConfig): NightSleep {
         val report = night.report
         val inferred = night.inferred
         val reportedOnset = report?.onsetTs
@@ -222,6 +222,10 @@ object SleepNights {
             else -> night
         }
     }
+
+    /** When the user was on the phone, by the same rule the interruptions are counted by. */
+    fun phoneUse(sessions: List<NightSession>, config: SleepConfig = SleepConfig()): List<LongRange> =
+        marksOf(sessions, config).map { it.startTs..it.activeEndTs }
 
     fun interruptionsBetween(sessions: List<NightSession>, fromTs: Long, toTs: Long, config: SleepConfig = SleepConfig()): Int =
         marksOf(sessions, config).count { it.startTs in fromTs until toTs && it.activeEndTs > fromTs }

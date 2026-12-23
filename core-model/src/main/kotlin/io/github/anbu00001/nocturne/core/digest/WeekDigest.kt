@@ -48,7 +48,7 @@ data class LateAppSplit(
 
 /**
  * The last seven nights beside the four weeks before them, for one glance (a home-screen widget) and for the top of
- * Patterns. Every figure is the person's own history; nothing is compared with a norm, because the published reference
+ * Details. Every figure is the person's own history; nothing is compared with a norm, because the published reference
  * bands come from cohorts unlike one adult with a moving schedule.
  *
  * Why a week: Gouveia et al. (UbiComp 2015) found that most looks at a tracker last about five seconds and that text which

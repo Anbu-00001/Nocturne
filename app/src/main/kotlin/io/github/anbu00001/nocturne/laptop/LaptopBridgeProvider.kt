@@ -14,8 +14,10 @@ import io.github.anbu00001.nocturne.core.sync.PairingFormat
 import io.github.anbu00001.nocturne.core.time.LocalClock
 import io.github.anbu00001.nocturne.data.LaptopExport
 import io.github.anbu00001.nocturne.data.LaptopImport
+import io.github.anbu00001.nocturne.data.RestoredNights
 import io.github.anbu00001.nocturne.sync.LanSyncScheduler
 import io.github.anbu00001.nocturne.sync.PairLog
+import io.github.anbu00001.nocturne.widget.NocturneWidget
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
@@ -31,6 +33,8 @@ import java.time.LocalDate
  * - `adb shell content query --uri content://io.github.anbu00001.nocturne.laptop/import` says how the last import went;
  * - `adb shell content read --uri 'content://io.github.anbu00001.nocturne.laptop/sessions?from=<epoch ms>'` and
  *   `.../nights?from=<yyyy-mm-dd>` stream derived rows for ActivityWatch;
+ * - `adb shell content write --uri content://io.github.anbu00001.nocturne.laptop/restore < nights.csv` brings back nights
+ *   from before this install (RestoredNights says the format); the query on `/import` says how it went;
  * - `adb shell content write --uri content://io.github.anbu00001.nocturne.laptop/pair < pairing.txt` pairs the phone with a
  *   laptop for Wi-Fi sync (Phase 5): where to find it, the SHA-256 of its certificate and the secret that signs requests
  *   (PairingFormat); `content query .../pair` says how that went and how the latest Wi-Fi exchange did.
@@ -76,6 +80,12 @@ class LaptopBridgeProvider : ContentProvider() {
                 val (source, sink) = ParcelFileDescriptor.createReliablePipe()
                 val sequence = ImportStatus.begin(app)
                 app.appScope.launch { import(app, source, sequence) }
+                sink
+            }
+            path == RESTORE && writing -> {
+                val (source, sink) = ParcelFileDescriptor.createReliablePipe()
+                val sequence = ImportStatus.begin(app)
+                app.appScope.launch { restore(app, source, sequence) }
                 sink
             }
             path == PAIR && writing -> {
@@ -124,6 +134,21 @@ class LaptopBridgeProvider : ContentProvider() {
         status.save(app)
     }
 
+    /** Reports through the import's status: the laptop writes one thing at a time and polls the same query. */
+    private suspend fun restore(app: NocturneApp, source: ParcelFileDescriptor, sequence: Long) {
+        val status = try {
+            val text = ParcelFileDescriptor.AutoCloseInputStream(source).use { it.readCapped(MAX_BYTES) }.toString(Charsets.UTF_8)
+            val nights = RestoredNights.parse(text.lineSequence())
+            app.harvester.restoreNights(nights)
+            NocturneWidget.refresh(app)
+            ImportStatus(sequence, ImportStatus.OK, System.currentTimeMillis(), added = nights.size, nights = nights.size)
+        } catch (e: Exception) {
+            Log.w(TAG, "restoring nights failed", e)
+            ImportStatus.failed(sequence, e.message ?: e.javaClass.simpleName)
+        }
+        status.save(app)
+    }
+
     /** Reads the pairing, keeps it, starts the schedule and tries the laptop once, so `pair` can report a first exchange. */
     private suspend fun pair(app: NocturneApp, source: ParcelFileDescriptor, sequence: Long) {
         try {
@@ -151,6 +176,7 @@ class LaptopBridgeProvider : ContentProvider() {
         const val SESSIONS = "sessions"
         const val NIGHTS = "nights"
         const val PAIR = "pair"
+        const val RESTORE = "restore"
         const val DEFAULT_DAYS = 14L
 
         /** A pairing is under a kilobyte. */

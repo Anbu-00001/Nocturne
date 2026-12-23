@@ -70,6 +70,22 @@ class ToneAuditTest {
         assertTrue(unsourced.isEmpty(), unsourced)
     }
 
+    /** The word budget: what a screen says is short, and the rest is in Tone, behind a tap. A value in braces counts as one word. */
+    @Test
+    fun `strings on the screens have eight words at most`() {
+        val brief = literals.filter { it.first == "Brief.kt" }
+        assertTrue(brief.size > 40, "only ${brief.size} strings found in Brief.kt")
+        val long = brief.filter { (_, text) -> text.trim('"').replace(Regex("\\$\\{[^}]*\\}"), "x").split(' ').count { word -> word.any(Char::isLetterOrDigit) } > 8 }
+        assertTrue(long.isEmpty(), long.joinToString("\n") { it.second })
+    }
+
+    @Test
+    fun `no jargon on the screens`() {
+        val jargon = listOf("harvest", "onset", "median", "deviation", "jetlag", "glance", "sampler", "classif", "optimi", "suppress", "melatonin")
+        val found = literals.filter { (file, text) -> file == "Brief.kt" && jargon.any { it in text.lowercase() } }
+        assertTrue(found.isEmpty(), found.joinToString("\n") { it.second })
+    }
+
     @Test
     fun `durations read like the spec example`() {
         assertEquals("3h 12m", Tone.duration(192 * 60_000L))

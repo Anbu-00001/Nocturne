@@ -32,8 +32,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/** Manual DI: one database, one harvester, shared by the UI, the worker, the receivers and the light service. */
-class NocturneApp : Application(), CollectorHost {
+/** Manual DI: one database, one harvester, shared by the UI, the worker, the receivers and the light service. Open for the whole-app test. */
+open class NocturneApp : Application(), CollectorHost {
 
     /** Outlives any screen, so a harvest or export started from the UI finishes if the user leaves. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -44,7 +44,7 @@ class NocturneApp : Application(), CollectorHost {
     val reflections by lazy { Reflections(database) }
     val focus by lazy { FocusController(this) }
 
-    /** The latest night, the week beside the four before, and the laptop's silence: the widget and Patterns read it. */
+    /** The latest night, the week beside the four before, and the laptop's silence: the widget and Details read it. */
     val digests by lazy { Digests(database) }
 
     /** Phase 5: the paired laptop and the latest Wi-Fi exchange with it. */
@@ -73,11 +73,12 @@ class NocturneApp : Application(), CollectorHost {
 
     /**
      * Spec §5: when the classifier, sleep model or regularity metrics improve, the whole history is re-scored from
-     * raw_events, and the rows it writes carry a new model run (analytics §6.2).
+     * raw_events, and the rows it writes carry a new model run (analytics §6.2). A new schema may add derived columns, which
+     * only a full pass fills in on rows already stored.
      */
     private fun rescoreIfModelChanged() {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        val version = "$CLASSIFIER_VERSION.$SLEEP_MODEL_VERSION.$METRICS_VERSION"
+        val version = "$CLASSIFIER_VERSION.$SLEEP_MODEL_VERSION.$METRICS_VERSION.db${NocturneDatabase.VERSION}"
         if (prefs.getString(KEY_MODEL_VERSION, null) == version) return
         appScope.launch {
             harvester.recomputeAll()
@@ -104,11 +105,22 @@ class NocturneApp : Application(), CollectorHost {
         NocturneWidget.refresh(this@NocturneApp)
     }
 
+    /**
+     * One of the two times an unsure night offered. Marked as a confirmation, like [confirmSleepEstimate]: the times are the
+     * model's own, so they say which stretch was sleep and nothing about how far its edges are off.
+     */
+    fun chooseSleep(nightDate: String, onsetTs: Long, wakeTs: Long, utcOffsetMinutes: Int): Job = appScope.launch {
+        if (SleepConfirmations(database).choose(nightDate, onsetTs, wakeTs, utcOffsetMinutes, System.currentTimeMillis())) harvester.recomputeNights()
+        NocturneWidget.refresh(this@NocturneApp)
+    }
+
     /** The user's own sleep times for a night (spec §6.3): kept as entered, then every night is re-derived. */
     fun saveSleepReport(nightDate: String, onsetTs: Long, wakeTs: Long, utcOffsetMinutes: Int, sleepLatencyScore: Int? = null) {
         appScope.launch {
+            // Dragging an edge does not ask how long falling asleep took, so an answer given earlier stays.
+            val latency = sleepLatencyScore ?: database.sleep().report(nightDate)?.sleepLatencyScore
             database.sleep().upsertReport(
-                SleepReportEntity(nightDate, onsetTs, wakeTs, utcOffsetMinutes, System.currentTimeMillis(), sleepLatencyScore = sleepLatencyScore),
+                SleepReportEntity(nightDate, onsetTs, wakeTs, utcOffsetMinutes, System.currentTimeMillis(), sleepLatencyScore = latency),
             )
             harvester.recomputeNights()
             NocturneWidget.refresh(this@NocturneApp)
@@ -124,12 +136,10 @@ class NocturneApp : Application(), CollectorHost {
         }
     }
 
-    fun removeSleepReport(nightDate: String) {
-        appScope.launch {
-            database.sleep().deleteReport(nightDate)
-            harvester.recomputeNights()
-            NocturneWidget.refresh(this@NocturneApp)
-        }
+    fun removeSleepReport(nightDate: String): Job = appScope.launch {
+        database.sleep().deleteReport(nightDate)
+        harvester.recomputeNights()
+        NocturneWidget.refresh(this@NocturneApp)
     }
 
     /** The daily check-in: one a day, a later tap replaces it; the widget then shows it. */

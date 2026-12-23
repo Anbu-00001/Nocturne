@@ -11,14 +11,11 @@ import io.github.anbu00001.nocturne.data.MusicHistory
 import io.github.anbu00001.nocturne.data.NightEntity
 import io.github.anbu00001.nocturne.data.SleepReportEntity
 import io.github.anbu00001.nocturne.tone.Tone
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /**
- * A [io.github.anbu00001.nocturne.data.Digests.Glance] in sentences. The widget, Patterns and the debug receiver all read
- * these, so what is checked from the laptop over adb is the text the home screen shows.
+ * A [io.github.anbu00001.nocturne.data.Digests.Glance] in sentences. Details, a screen reader and the debug receiver all read
+ * these, so what is checked from the laptop over adb is the text the phone shows.
  */
 object GlanceText {
 
@@ -49,15 +46,7 @@ object GlanceText {
     fun canConfirm(night: NightEntity, report: SleepReportEntity?): Boolean =
         report == null && night.source == SleepSource.INFERRED && (night.noSleep || night.estimatedSleepOnset != null)
 
-    /** The widget's line for the week, or null while too few of the seven nights have times. */
-    fun weekShort(digest: WeekDigest): String? =
-        digest.week?.let { Tone.Week.short(it.nights, onsetClock(it.medianOnsetMinute), it.onsetSpreadMinutes?.let(::span)) }
-
-    /** The widget's line for the four weeks before; only beside a week line, never by itself. */
-    fun beforeShort(digest: WeekDigest): String? =
-        digest.baseline?.takeIf { digest.week != null }?.let { Tone.Week.shortBefore(onsetClock(it.medianOnsetMinute), it.onsetSpreadMinutes?.let(::span)) }
-
-    /** Patterns' paragraph for the week, each figure beside the four weeks before where those exist. */
+    /** Details' paragraph for the week, each figure beside the four weeks before where those exist. */
     fun weekLines(digest: WeekDigest): List<String> {
         val week = digest.week ?: return emptyList()
         val before: PeriodSummary? = digest.baseline
@@ -115,7 +104,7 @@ object GlanceText {
         )
     }
 
-    /** Patterns' comparison of nights with and without evening music; while there are too few of either, how many there are. */
+    /** Details' comparison of nights with and without evening music; while there are too few of either, how many there are. */
     fun musicSplit(report: MusicHistory.Report): List<String> {
         if (!report.anyMusic) return listOf(Tone.Music.NONE_RECORDED)
         val split = report.split
@@ -130,13 +119,9 @@ object GlanceText {
         )
     }
 
-    fun laptopQuiet(since: Long): String = Tone.Laptop.quiet(Instant.ofEpochMilli(since).atZone(ZoneId.systemDefault()).format(dayFormat))
-
     /** Minutes after noon on the night's date, as a clock time. */
     private fun onsetClock(minutesAfterNoon: Double): String =
         minuteText(Math.floorMod(minutesAfterNoon.roundToInt() + LocalClock.NIGHT_BOUNDARY_HOUR * 60, LocalClock.MINUTES_PER_DAY))
 
     private fun span(minutes: Double): String = Tone.duration((minutes * LocalClock.MINUTE_MS).toLong())
-
-    private val dayFormat = DateTimeFormatter.ofPattern("d MMM")
 }

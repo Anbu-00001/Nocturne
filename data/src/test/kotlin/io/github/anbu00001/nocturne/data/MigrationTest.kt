@@ -301,6 +301,31 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun schemaTenMigratesToElevenAddingRestoredNightsAndRivalTimes() = runTest {
+        val file = freshFile("migration-test-10.db")
+        createSchema(file, version = 10) { db ->
+            db.execSQL(
+                "INSERT INTO nights (dateOfNight, estimatedSleepOnset, estimatedWakeTime, confidence, source, eveningScreenMinutes, postOnsetInterruptions) " +
+                    "VALUES ('2026-12-20', 100, 200, 0.5, 'INFERRED', 12, 1)",
+            )
+            db.execSQL("INSERT INTO laptop_music (host, startTs, endTs) VALUES ('workbook', 3000, 4000)")
+        }
+
+        val room = open(file)
+        try {
+            val night = room.sleep().night("2026-12-20")!!
+            assertEquals(100L, night.estimatedSleepOnset)
+            assertEquals(null, night.rivalSleepOnset)
+            assertEquals(listOf(LaptopMusicEntity("workbook", 3000, 4000)), room.laptop().allMusic())
+            assertEquals(emptyList<RestoredNightEntity>(), room.sleep().restored())
+            room.sleep().upsertRestored(listOf(RestoredNightEntity("2026-09-05", 1, 2, 0.4, false, 330)))
+            assertEquals(1, room.sleep().restored().size)
+        } finally {
+            room.close()
+        }
+    }
+
     private fun freshFile(name: String): File = context.getDatabasePath(name).apply {
         parentFile?.mkdirs()
         delete()

@@ -63,6 +63,12 @@ class DerivedTables(
             written
         }
 
+    /** Brings back nights from before this install; they join the priors and windows, so every night is re-derived. */
+    suspend fun restoreNights(sleep: SleepConfig, nights: List<RestoredNightEntity>): Int = db.withTransaction {
+        db.sleep().upsertRestored(nights)
+        recomputeNights(sleep)
+    }
+
     /** After the user enters or removes sleep times, which can move every night through corrective offsets. */
     suspend fun recomputeNights(sleep: SleepConfig): Int = db.withTransaction {
         val run = run(sleep)
@@ -126,7 +132,11 @@ class NightRecomputer(private val db: NocturneDatabase, private val display: Dis
             ?.let { ts -> SleepNights.nightOf(sessions.lastStartBefore(ts) ?: ts, restartOffset).minusDays(1) }
             ?.takeIf { first -> reports.keys.none { it >= first } }
 
-        val context = if (from == null) emptyList() else stored.filterKeys { it < from }.toSortedMap().values.map { it.toNightSleep(reports) }
+        val ownFirst = raw.firstTimestamp()?.let { first -> SleepNights.nightOf(first, raw.firstOffset() ?: 0) }
+        val restored = RestoredNights.standing(sleep.restored(), ownFirst, reports, config)
+        val restoredDates = restored.mapTo(HashSet()) { it.date }
+        val kept = if (from == null) emptyList() else stored.filterKeys { it < from && it !in restoredDates }.values.map { it.toNightSleep(reports) }
+        val context = (kept + restored).sortedBy { it.date }
         val loadFromTs = if (from == null) Long.MIN_VALUE else SleepNights.groupStartUtc(from, restartOffset) - LocalClock.HOUR_MS
         val samples = sleep.powerSamplesFrom(if (from == null) Long.MIN_VALUE else loadFromTs - LocalClock.DAY_MS)
         val laptopSpans = if (from == null) db.laptop().allSpans() else db.laptop().overlapping(loadFromTs, Long.MAX_VALUE)
@@ -155,7 +165,7 @@ class NightRecomputer(private val db: NocturneDatabase, private val display: Dis
             val isFresh = from == null || date >= from
             // An earlier night only changes when the window for its week does.
             if (!isFresh && previous != null && previous.hasWindow(window)) continue
-            val night = if (isFresh) fresh[date] else contextByDate[date]
+            val night = (if (isFresh) fresh[date] else null) ?: contextByDate[date]
             val key = date.toString()
             sessions.tagNight(key, window.window.startMinute, window.window.endMinute, night?.onsetTs)
             val eveningMinutes = (sessions.eveningScreenMs(key) / LocalClock.MINUTE_MS).toInt()
@@ -230,6 +240,8 @@ private fun NightSleep.toEntity(eveningMinutes: Int) = NightEntity(
     utcOffsetMinutes = offsetMinutes,
     noSleep = noSleep,
     inferredNoSleep = inferred?.noSleep ?: false,
+    rivalSleepOnset = inferred?.rivalOnsetTs,
+    rivalWakeTime = inferred?.rivalWakeTs,
 )
 
 /** Rebuilds what later nights need from an earlier stored night: its raw inference and final times. */
@@ -242,7 +254,10 @@ private fun NightEntity.toNightSleep(reports: Map<LocalDate, SleepReport>): Nigh
     return NightSleep(
         date = date,
         offsetMinutes = utcOffsetMinutes,
-        inferred = if (onset != null && wake != null) SleepEstimate(onset, wake, inferredConfidence, postOnsetInterruptions, noSleepLogOdds = odds) else null,
+        inferred = if (onset != null && wake != null) SleepEstimate(
+            onset, wake, inferredConfidence, postOnsetInterruptions,
+            rivalOnsetTs = rivalSleepOnset, rivalWakeTs = rivalWakeTime, noSleepLogOdds = odds,
+        ) else null,
         report = reports[date],
         onsetTs = estimatedSleepOnset,
         wakeTs = estimatedWakeTime,

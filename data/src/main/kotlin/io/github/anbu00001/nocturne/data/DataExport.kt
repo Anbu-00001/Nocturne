@@ -42,6 +42,7 @@ object DataExport {
         Table("session_apps"),
         Table("nights"),
         Table("sleep_reports"),
+        Table("restored_nights"),
         Table("power_samples"),
         Table("light_samples"),
         // A daily check-in (source MOOD) packs its taps into rating; they are also written out as three columns of 1 to 5.

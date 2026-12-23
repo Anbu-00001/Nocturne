@@ -67,7 +67,7 @@ graph TD
 
         RECOMPUTER -->|Nights, Model Runs, Metrics| ROOM_DB
         ROOM_DB --> TONE_ENGINE[":tone Formatting Engine"]
-        TONE_ENGINE --> UI[":app Jetpack Compose UI (Tonight / Focus / Patterns / Settings)"]
+        TONE_ENGINE --> UI[":app Jetpack Compose UI (Night / Month / Settings)"]
 
         subgraph Android Sync Layer ["app/sync & core/sync"]
             LAN_WORKER["LanSyncWorker (WorkManager, 15m unmetered Wi-Fi)"] --> SYNC_CLIENT["SyncClient (TLS Pinned + HMAC-SHA256)"]
@@ -312,13 +312,12 @@ graph LR
 
 - **`:core-model`**: Pure Kotlin JVM module with **zero Android dependencies**. Contains ODE solvers (Hannay19, Forger99), Giménez suppression math, sleep inference, Bayesian priors, BOCPD changepoint detection, actigraphy metrics, and `core.sync` protocol cryptographic primitives (`SyncAuth`, `SyncClient`, `PrivateAddress`).
 - **`:tone`**: Pure string formatting module. Centralizes all UI and indicator copy, enforcing non-judgmental, neutral language with zero emojis and zero exclamation marks.
-- **`:data`**: Room Database v7 implementation, DAOs, automated and manual migrations (v1 through v7), CSV/Zip data export engine (`DataExport`), and `LaptopBridgeProvider`.
+- **`:data`**: Room Database v11 implementation, DAOs, automated and manual migrations (v1 through v11), CSV/Zip data export engine (`DataExport`), and `LaptopBridgeProvider`.
 - **`:collector`**: Android background harvesting (`HarvesterWorker`), foreground ambient light sensor service (`LightSamplerService`), boot and timezone receivers.
-- **`:app`**: Jetpack Compose UI with four tabs:
-  - **Tonight**: Real-time evening light dose, eye lux, glance counter, modelled melatonin suppression, and countdown to evening window.
-  - **Focus**: Exact-alarm timer, phone-down gap cards, unlock counters, and reflection prompts.
-  - **Regularity (Patterns)**: SRI scores, onset/wake distributions, IS/IV actigraphy charts, and weekly history.
-  - **Settings**: Wi-Fi sync controls (paired laptop, sync now, forget), sensor diagnostics, export triggers, and display profiles.
+- **`:app`**: Jetpack Compose UI with two screens, and home-screen widgets:
+  - **Night**: last night as a ribbon with "Right" and "Fix"; in the evening, a check-in and the light level against the 10 lux line.
+  - **Month**: every night as a ribbon, the usual length and start, and "Details" with SRI, IS/IV, onset and wake spread, and gap questions.
+  - **Settings** (icon): one line for anything that needs attention, the focus timer, laptop sync, export, and "Advanced" for sensor and harvester diagnostics.
 - **`tools/activitywatch`**: Python daemons (`lansync.py`, `nocturne_aw.py`, `nocturne_indicator.py`, `engagement.py`) and systemd user services for Ubuntu.
 - **`tools/circadian` & `tools/bocpd`**: Python oracle verification suites used as test goldens.
 

@@ -38,72 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-/**
- * The daily check-in on Tonight: one tap on a five by five field of squares picks pleasantness (across) and energy (up)
- * together, and an optional second tap gives tension. A layout of Nocturne's own; the two dimensions are the long-used
- * pleasure and arousal pair, which a single tap supports only broadly, so the app stores the numbers and names no emotion.
- * Never prompted: it is here when the app is opened, and behind one button on the widget.
- */
-@Composable
-fun CheckInCard(app: NocturneApp) {
-    val scope = rememberCoroutineScope()
-    var today by remember { mutableStateOf<CheckIns.Entry?>(null) }
-    var loaded by remember { mutableIntStateOf(0) }
-    LaunchedEffect(loaded) {
-        today = withContext(Dispatchers.IO) { CheckIns(app.database).today(System.currentTimeMillis(), currentOffsetMinutes()) }
-    }
-    fun save(checkIn: CheckIn) {
-        scope.launch {
-            app.saveCheckIn(checkIn).join()
-            loaded++
-        }
-    }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val small = MaterialTheme.typography.bodySmall
-    val picked = today?.checkIn
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(Tone.Mind.CHECK_IN_TITLE, style = MaterialTheme.typography.titleMedium)
-        Text(picked?.let { Tone.Mind.today(it.pleasant, it.energy, it.tension) } ?: Tone.Mind.CHECK_IN_HINT, color = muted)
-        Text(Tone.Mind.AXIS_ENERGY_HIGH, style = small, color = muted)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (energy in 5 downTo 1) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (pleasant in 1..5) {
-                        val on = picked?.pleasant == pleasant && picked.energy == energy
-                        Box(
-                            Modifier
-                                .size(44.dp)
-                                .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
-                                .clickable { save(CheckIn(pleasant, energy, picked?.tension)) },
-                        )
-                    }
-                }
-            }
-        }
-        Text(Tone.Mind.AXIS_ENERGY_LOW, style = small, color = muted)
-        Row(Modifier.fillMaxWidth(0.7f), verticalAlignment = Alignment.CenterVertically) {
-            Text(Tone.Mind.AXIS_PLEASANT_LOW, style = small, color = muted)
-            Box(Modifier.weight(1f))
-            Text(Tone.Mind.AXIS_PLEASANT_HIGH, style = small, color = muted)
-        }
-        if (picked != null) {
-            Text(Tone.Mind.TENSION_TITLE, style = small, color = muted)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (tension in 1..5) {
-                    FilterChip(
-                        selected = picked.tension == tension,
-                        onClick = { save(picked.copy(tension = if (picked.tension == tension) null else tension)) },
-                        label = { Text(tension.toString()) },
-                    )
-                }
-            }
-        }
-        Text(Tone.Mind.CHECK_IN_NOTE, style = small, color = muted)
-    }
-}
-
-/** Patterns: the shape of nights and days in sentences, each research line beside the one figure it is about. */
+/** Details: the shape of nights and days in figures. Research and limits, once shown under each, are behind the info tap. */
 @Composable
 fun RhythmSection(app: NocturneApp, key: Any?) {
     var report by remember { mutableStateOf<MindHistory.Report?>(null) }
@@ -118,19 +53,22 @@ fun RhythmSection(app: NocturneApp, key: Any?) {
     }
     val current = report ?: return
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val small = MaterialTheme.typography.bodySmall
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(Tone.Mind.SECTION, style = MaterialTheme.typography.titleMedium)
-        for (line in MindText.lines(current)) Text(line.text, style = if (line.note) small else MaterialTheme.typography.bodyMedium, color = if (line.note) muted else MaterialTheme.colorScheme.onSurface)
-        for (line in MindText.alarms(alarms)) Text(line.text, style = if (line.note) small else MaterialTheme.typography.bodyMedium, color = if (line.note) muted else MaterialTheme.colorScheme.onSurface)
-        Text(Tone.Mind.LINKS_TITLE, style = MaterialTheme.typography.titleSmall)
-        for (line in MindText.links(current)) Text(line.text, style = if (line.note) small else MaterialTheme.typography.bodyMedium, color = if (line.note) muted else MaterialTheme.colorScheme.onSurface)
+    val rhythm = MindText.lines(current) + MindText.alarms(alarms)
+    val links = MindText.links(current)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionTitle(Tone.Mind.SECTION, notes(rhythm))
+        for (line in rhythm.filter { !it.note }) Text(line.text)
+        SectionTitle(Tone.Mind.LINKS_TITLE, notes(links))
+        // Nothing but a note means there is nothing to show yet, and then the note says why.
+        if (links.all { it.note }) links.forEach { Text(it.text, color = muted) } else links.filter { !it.note }.forEach { Text(it.text) }
     }
 }
 
+private fun notes(lines: List<MindText.Line>): String? = lines.filter { it.note }.joinToString("\n\n") { it.text }.ifEmpty { null }
+
 /** The Rhythm section in sentences; the debug receiver prints the same lines, so they can be read without the screen. */
 object MindText {
-    /** [note] marks a research or limits line, drawn smaller and muted under the figure it belongs to. */
+    /** [note] marks a research or limits line, kept behind the section's info tap. */
     data class Line(val text: String, val note: Boolean = false)
 
     /** Social jetlag from which the research line is shown: the comparison the cited study made. */

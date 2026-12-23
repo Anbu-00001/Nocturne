@@ -178,6 +178,24 @@ data class NightEntity(
      * the suppression, are then a floor: the user may have been at it. Zero where no laptop has ever sent its use.
      */
     @ColumnInfo(defaultValue = "0") val lightLaptopGapMinutes: Int = 0,
+    /** Schema 11. The inference's second-best sleep, hours from its first, for the user to choose between on an unsure night. */
+    val rivalSleepOnset: Long? = null,
+    val rivalWakeTime: Long? = null,
+)
+
+/**
+ * Schema 11. A night from before this install, brought back from the laptop's copy ([RestoredNights]). Primary data: kept
+ * through every recompute, and shown only for nights before this phone's own history begins.
+ */
+@Entity(tableName = "restored_nights")
+data class RestoredNightEntity(
+    @PrimaryKey val dateOfNight: String,
+    val onsetTs: Long,
+    val wakeTs: Long,
+    val confidence: Double,
+    /** The times were the user's own, typed or confirmed; the copy does not say which. */
+    val userReported: Boolean,
+    val utcOffsetMinutes: Int,
 )
 
 /**

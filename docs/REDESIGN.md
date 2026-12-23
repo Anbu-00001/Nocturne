@@ -1,6 +1,6 @@
 # Redesign plan: fewer words (23 Dec 2026)
 
-Status: proposed, nothing built. Mock-ups with sample data: https://claude.ai/artifact/G6UKCFkZNqGrAhY3BvvSAm
+Status: approved and built on 23 Dec 2026 (steps 2 and 4 to 6 below), not yet on the phone: it waits for Google Pay to pass with the build installed that evening. Step 3 is undecided. What was built is in [PHASES.md](PHASES.md). Mock-ups with sample data: https://claude.ai/artifact/G6UKCFkZNqGrAhY3BvvSAm
 
 ## What the evidence says
 

@@ -10,6 +10,7 @@ import io.github.anbu00001.nocturne.data.DerivedTables
 import io.github.anbu00001.nocturne.data.HarvestOutcome
 import io.github.anbu00001.nocturne.data.HarvestRunEntity
 import io.github.anbu00001.nocturne.data.NocturneDatabase
+import io.github.anbu00001.nocturne.data.RestoredNightEntity
 import io.github.anbu00001.nocturne.data.ZoneChangeEntity
 import io.github.anbu00001.nocturne.data.toRawEvent
 import kotlinx.coroutines.CancellationException
@@ -84,6 +85,11 @@ class Harvester(
     /** After the user enters or removes sleep times. */
     suspend fun recomputeNights(): Int = mutex.withLock {
         derived.recomputeNights(sleepConfig())
+    }
+
+    /** Brings back nights from before this install (DerivedTables.restoreNights), under the harvest lock. */
+    suspend fun restoreNights(nights: List<RestoredNightEntity>): Int = mutex.withLock {
+        derived.restoreNights(sleepConfig(), nights)
     }
 
     /** Runs [block] with no harvest or recompute under way, so derived tables hold still while it reads them (an export). */

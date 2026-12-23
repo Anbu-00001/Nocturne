@@ -63,6 +63,10 @@ abstract class RawEventDao {
     @Query("SELECT MIN(timestamp) FROM raw_events")
     abstract suspend fun firstTimestamp(): Long?
 
+    /** The UTC offset the phone's own history begins at. */
+    @Query("SELECT utcOffsetMinutes FROM raw_events ORDER BY timestamp, id LIMIT 1")
+    abstract suspend fun firstOffset(): Int?
+
     @Query("SELECT MAX(timestamp) FROM raw_events")
     abstract suspend fun lastTimestamp(): Long?
 
@@ -115,6 +119,9 @@ interface SessionDao {
 
     @Query("SELECT utcOffsetMinutes FROM sessions WHERE startTs <= :ts ORDER BY startTs DESC LIMIT 1")
     suspend fun offsetAtOrBefore(ts: Long): Int?
+
+    @Query("SELECT * FROM sessions WHERE startTs >= :fromTs AND startTs < :toTs ORDER BY startTs")
+    suspend fun startingBetween(fromTs: Long, toTs: Long): List<SessionEntity>
 
     @Query("SELECT * FROM sessions WHERE startTs >= :fromTs ORDER BY startTs")
     suspend fun startingFrom(fromTs: Long): List<SessionEntity>
@@ -391,6 +398,12 @@ interface SleepDao {
 
     @Query("SELECT * FROM nights WHERE dateOfNight = :date")
     suspend fun night(date: String): NightEntity?
+
+    @Upsert
+    suspend fun upsertRestored(nights: List<RestoredNightEntity>)
+
+    @Query("SELECT * FROM restored_nights ORDER BY dateOfNight")
+    suspend fun restored(): List<RestoredNightEntity>
 
     @Query("SELECT COUNT(*) FROM sleep_reports")
     fun observeReportCount(): Flow<Int>

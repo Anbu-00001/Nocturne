@@ -24,7 +24,7 @@ private addresses.
 from __future__ import annotations
 
 import argparse
-from datetime import date
+from datetime import date, datetime
 import csv
 import io
 import json
@@ -245,9 +245,9 @@ def import_status(serial: str | None) -> dict[str, str | None]:
     return parse_import_status(adb("content", "query", "--uri", f"content://{AUTHORITY}/import", serial=serial))
 
 
-def send(text: str, serial: str | None, wait_s: float = 120) -> dict[str, str | None]:
+def send(text: str, serial: str | None, wait_s: float = 120, path: str = "import") -> dict[str, str | None]:
     before = int(import_status(serial)["sequence"] or 0)
-    adb("content", "write", "--uri", f"content://{AUTHORITY}/import", stdin=text.encode(), serial=serial)
+    adb("content", "write", "--uri", f"content://{AUTHORITY}/{path}", stdin=text.encode(), serial=serial)
     deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
         status = import_status(serial)
@@ -292,6 +292,28 @@ def sleep_events(csv_text: str) -> list[dict]:
             "data": {"night": r["dateOfNight"], "source": r["source"], "confidence": round(float(r["confidence"]), 3)},
         })
     return events
+
+
+def restore_file(events: list[dict]) -> str:
+    """
+    nocturne.sleep events as the CSV the phone's `content write .../restore` takes (RestoredNights.kt). The events hold no
+    UTC offset, so each night gets the one this laptop's clock had then.
+    """
+    lines = ["dateOfNight,onsetTs,wakeTs,confidence,source,utcOffsetMinutes"]
+    for e in sorted(events, key=lambda e: e["data"]["night"]):
+        onset, wake = event_interval(e)
+        offset = int(datetime.fromtimestamp(onset / 1000).astimezone().utcoffset().total_seconds() // 60)
+        data = e["data"]
+        lines.append(f"{data['night']},{onset},{wake},{float(data['confidence'])},{data['source']},{offset}")
+    return "\n".join(lines) + "\n"
+
+
+def sleep_backup(text: str) -> list[dict]:
+    """The events in a file: a plain list, as history/ keeps them, or an ActivityWatch bucket export."""
+    held = json.loads(text)
+    if isinstance(held, dict):
+        held = [e for bucket in held["buckets"].values() for e in bucket["events"]]
+    return [e for e in held if "night" in e.get("data", {})]
 
 
 def device_name(model: str) -> str:
@@ -599,6 +621,9 @@ def main(argv: list[str] | None = None) -> None:
 
     pairing = sub.add_parser("pair", help="over USB, once: give the phone this laptop's address, certificate and secret")
     pairing.add_argument("--port", type=int, default=lansync.PORT, help="the port `serve` listens on (default %(default)s)")
+    restoring = sub.add_parser("restore", help="over adb, after a reinstall: give the phone back the nights in a backup file")
+    restoring.add_argument("file", help="an ActivityWatch export of nocturne-sleep_<phone>, or its file in history/")
+    restoring.add_argument("--dry-run", action="store_true", help="print what would be sent")
     sub.add_parser("phone-to-aw")
     sub.add_parser("status")
     sub.add_parser("wifi-setup", help="over USB: let sync reach the phone over Wi-Fi until it reboots (see wifi_setup)")
@@ -632,6 +657,15 @@ def main(argv: list[str] | None = None) -> None:
         serve(aw, args)
     elif args.command == "pair":
         print("\n".join(pair(args)))
+    elif args.command == "restore":
+        text = restore_file(sleep_backup(Path(args.file).read_text()))
+        if args.dry_run:
+            sys.stdout.write(text)
+            return
+        status = send(text, args.serial, path="restore")
+        if status["outcome"] != "ok":
+            sys.exit(f"the phone refused the nights: {status['error']}")
+        print(f"{status['nights']} nights restored")
     elif args.command == "phone-to-aw":
         for bucket, count in phone_to_aw(aw, args.serial).items():
             print(f"{bucket}: {count} events")

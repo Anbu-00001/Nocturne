@@ -55,7 +55,7 @@ internal fun ReflectionEntity.toEntry(offsetMinutes: Int): CheckIns.Entry? {
 }
 
 /**
- * Patterns' "Rhythm" section: what the stored history shows about the shape of days and nights, and the check-in beside
+ * Details' "Rhythm" section: what the stored history shows about the shape of days and nights, and the check-in beside
  * it. Read from what recomputes wrote, nothing stored. It describes behaviour; it measures no mood and no hormone.
  */
 class MindHistory(private val db: NocturneDatabase) {

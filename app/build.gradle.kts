@@ -26,7 +26,7 @@ android {
         compose = true
     }
 
-    // The widget's layout is inflated in a unit test (NocturneWidgetTest), which needs the app's resources.
+    // Widgets and screens are drawn in unit tests (NocturneWidgetTest, ScreensTest), which need the app's resources.
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -58,4 +58,8 @@ dependencies {
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    // The empty activity Compose tests draw in; in debug builds only.
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

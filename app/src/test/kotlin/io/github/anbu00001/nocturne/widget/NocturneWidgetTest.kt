@@ -2,97 +2,121 @@ package io.github.anbu00001.nocturne.widget
 
 import android.app.Application
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.util.SizeF
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import io.github.anbu00001.nocturne.R
-import io.github.anbu00001.nocturne.core.digest.PeriodSummary
-import io.github.anbu00001.nocturne.core.mind.CheckIn
-import io.github.anbu00001.nocturne.core.digest.WeekDigest
-import io.github.anbu00001.nocturne.core.sleep.SleepSource
-import io.github.anbu00001.nocturne.data.Digests
-import io.github.anbu00001.nocturne.data.NightEntity
-import io.github.anbu00001.nocturne.data.SleepReportEntity
+import io.github.anbu00001.nocturne.ui.ShownNight
+import io.github.anbu00001.nocturne.ui.ribbon
+import io.github.anbu00001.nocturne.ui.sampleMonth
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.ZoneOffset
-import java.util.TimeZone
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 /**
- * The widget cannot be looked at from the laptop, and a layout RemoteViews refuses shows only "Problem loading widget" on
- * the phone. So the layout is inflated here and its text read back. A plain Application stands in for NocturneApp: drawing
- * needs no database.
+ * A layout RemoteViews refuses shows only "Problem loading widget" on the phone, so every size is inflated here, read back
+ * and drawn into build/screens. A plain Application stands in for NocturneApp: drawing needs no database.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NocturneWidgetTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+    private val night = ribbon("2026-12-17")
+    private val asked = WidgetState(ShownNight(night, noSleep = false, canConfirm = true, canUndo = false), sampleMonth().takeLast(7).dropLast(1) + night)
+    private val answered = asked.copy(night = ShownNight(night.copy(theirs = true), noSleep = false, canConfirm = false, canUndo = true))
+    private val unsure = asked.copy(night = asked.night!!.copy(rival = ribbon("2026-12-17", "02:20", "10:15")))
 
-    private fun draw(glance: Digests.Glance): View = NocturneWidget.views(context, glance).apply(context, FrameLayout(context))
+    private val row = SizeF(330f, 60f)
+    private val square = SizeF(150f, 150f)
+    private val wide = SizeF(330f, 160f)
+
+    private fun draw(name: String, state: WidgetState, size: SizeF): View {
+        val density = context.resources.displayMetrics.density
+        val width = (size.width * density).toInt()
+        val height = (size.height * density).toInt()
+        val view = NocturneWidget.views(context, state, size).apply(context, FrameLayout(context))
+        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        view.layout(0, 0, width, height)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        File("build/screens/widget-$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return view
+    }
 
     private fun View.text(id: Int) = findViewById<TextView>(id).text.toString()
-    private fun View.shown(id: Int) = findViewById<View>(id).visibility == View.VISIBLE
+    private fun View.shown(id: Int) = findViewById<View>(id)?.visibility == View.VISIBLE
+    private fun View.buttons() = listOf(R.id.widget_right, R.id.widget_undo, R.id.widget_fix).map { shown(it) }
 
     @Test
-    fun anEstimateIsShownWithBothButtonsTheWeekAndTheQuietLaptop() {
-        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Kolkata"))
-        val widget = draw(Digests.Glance(night(SleepSource.INFERRED, 0.02f), report = null, week = week, laptopQuietSince = ist("2026-10-17T06:31")))
-        assertEquals("Night of Mon 9 Nov", widget.text(R.id.widget_title))
-        assertEquals("Asleep about 23:54 to 10:32 (low confidence)", widget.text(R.id.widget_night))
-        assertEquals(true, widget.shown(R.id.widget_actions))
-        assertEquals("About right", widget.text(R.id.widget_confirm))
-        assertEquals("Not right", widget.text(R.id.widget_correct))
-        assertEquals("7 nights: onset around 22:51, varying by 1h 28m", widget.text(R.id.widget_week))
-        assertEquals("Four weeks before: 23:57, varying by 2h 17m", widget.text(R.id.widget_before))
-        assertEquals("No laptop use has arrived since 17 Oct.", widget.text(R.id.widget_laptop))
-        assertEquals("How was today", widget.text(R.id.widget_checkin))
+    fun aRowHasTheLengthTheTickAndThePencil() {
+        val view = draw("row", asked, row)
+        assertEquals("7h 20m", view.text(R.id.widget_length))
+        assertEquals(listOf(true, false, true), view.buttons())
+        assertEquals("Asleep about 23:10 to 06:30 (medium confidence)", view.findViewById<View>(R.id.widget_length).contentDescription)
+        assertTrue("the ribbon has room", view.findViewById<View>(R.id.widget_ribbon).width > 120)
     }
 
     @Test
-    fun todaysCheckInIsShownOnceGiven() {
-        val glance = Digests.Glance(night(SleepSource.INFERRED, 0.5f), report = null, week = null, laptopQuietSince = null)
-        assertEquals("Today: pleasant 4 of 5, energy 2 of 5", NocturneWidget.views(context, glance, CheckIn(4, 2)).apply(context, FrameLayout(context)).text(R.id.widget_checkin))
+    fun afterATapTheTickIsAnUndoAndLaterOnlyThePencilStays() {
+        assertEquals(listOf(false, true, false), draw("row-undo", answered.copy(justAnswered = true), row).buttons())
+        assertEquals(listOf(false, false, true), draw("row-answered", answered, row).buttons())
     }
 
     @Test
-    fun aConfirmedNightAsksNothingAndAFreshLaptopSaysNothing() {
-        val confirmed = SleepReportEntity("2026-11-09", ist("2026-11-09T23:54"), ist("2026-11-10T10:32"), 330, 0, confirmed = true)
-        val widget = draw(Digests.Glance(night(SleepSource.USER_REPORTED, 1f), confirmed, week = null, laptopQuietSince = null))
-        assertEquals("Asleep about 23:54 to 10:32, as you confirmed", widget.text(R.id.widget_night))
-        assertEquals(false, widget.shown(R.id.widget_actions))
-        assertEquals(false, widget.shown(R.id.widget_week))
-        assertEquals(false, widget.shown(R.id.widget_before))
-        assertEquals(false, widget.shown(R.id.widget_laptop))
+    fun aSquareHasTheTimes() {
+        val view = draw("square", answered, square)
+        assertEquals("7h 20m", view.text(R.id.widget_length))
+        assertEquals("23:10 – 06:30", view.text(R.id.widget_times))
     }
 
     @Test
-    fun beforeTheFirstVerdictThereIsOneLineAndNoButtons() {
-        val widget = draw(Digests.Glance(night = null, report = null, week = null, laptopQuietSince = null))
-        assertEquals("Nocturne", widget.text(R.id.widget_title))
-        assertEquals("No night with a sleep estimate yet.", widget.text(R.id.widget_night))
-        assertEquals(false, widget.shown(R.id.widget_actions))
+    fun aWideOneHasTheWeekAndTheButtons() {
+        val view = draw("week", asked, wide)
+        assertEquals(listOf(true, false, true), view.buttons())
+        assertEquals("23:10 – 06:30", view.text(R.id.widget_times))
+        assertTrue("the week has room", view.findViewById<View>(R.id.widget_ribbon).height > 100)
     }
 
-    /** The figures of the week ending 9 Nov 2026 on the phone, rounded. */
-    private val week = WeekDigest(
-        endDate = LocalDate.parse("2026-11-09"),
-        week = PeriodSummary(7, 651.0, 88.2, 557.1, shortNights = 0, longNights = 5, noSleepNights = 0),
-        baseline = PeriodSummary(28, 716.5, 137.7, 372.9, shortNights = 7, longNights = 0, noSleepNights = 0),
-        lateApps = emptyList(),
-    )
+    @Test
+    fun anUnsureNightOffersBothAnswersAndNeverATick() {
+        val view = draw("choice", unsure, wide)
+        assertEquals("Asleep from?", view.text(R.id.widget_question))
+        assertEquals("23:10", view.text(R.id.widget_option_a_from))
+        assertEquals("02:20", view.text(R.id.widget_option_b_from))
+        assertEquals("7h 55m", view.text(R.id.widget_option_b_length))
+        assertTrue(view.findViewById<View>(R.id.widget_option_a).hasOnClickListeners() && view.findViewById<View>(R.id.widget_option_b).hasOnClickListeners())
+        assertEquals(listOf(false, false, true), draw("row-unsure", unsure, row).buttons())
+    }
 
-    private fun night(source: SleepSource, confidence: Float) = NightEntity(
-        dateOfNight = "2026-11-09", estimatedSleepOnset = ist("2026-11-09T23:54"), estimatedWakeTime = ist("2026-11-10T10:32"),
-        confidence = confidence, source = source, eveningScreenMinutes = 0, postOnsetInterruptions = 0, modelledSuppressionPct = null,
-        suppressionLowPct = null, suppressionHighPct = null, modelledPhaseShiftMin = null, melanopicDoseLuxHours = null, utcOffsetMinutes = 330,
-    )
+    @Test
+    fun beforeTheFirstNightThereIsOneLineAndNoButton() {
+        for ((name, size) in mapOf("empty-row" to row, "empty-square" to square, "empty-week" to wide)) {
+            val view = draw(name, WidgetState(null), size)
+            assertEquals("No nights yet", view.text(R.id.widget_length))
+            assertEquals(listOf(false, false, false), view.buttons())
+        }
+    }
 
-    private fun ist(time: String): Long = LocalDateTime.parse(time).toInstant(ZoneOffset.ofHoursMinutes(5, 30)).toEpochMilli()
+    @Test
+    fun severalSizesGoInOneUpdate() {
+        val views = NocturneWidget.views(context, unsure, listOf(row, square, wide))
+        assertNotNull(views.apply(context, FrameLayout(context)))
+    }
+
+    @Test
+    fun thePickersPreviewInflates() {
+        assertNotNull(android.view.LayoutInflater.from(context).inflate(R.layout.widget_preview, FrameLayout(context)))
+    }
 }

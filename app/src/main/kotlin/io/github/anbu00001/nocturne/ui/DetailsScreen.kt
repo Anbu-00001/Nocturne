@@ -1,7 +1,5 @@
 package io.github.anbu00001.nocturne.ui
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,14 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -51,7 +42,6 @@ import io.github.anbu00001.nocturne.core.detect.SentinelResult
 import io.github.anbu00001.nocturne.core.metrics.MetricKey
 import io.github.anbu00001.nocturne.core.metrics.ProxyCheck
 import io.github.anbu00001.nocturne.core.metrics.WithheldReason
-import io.github.anbu00001.nocturne.core.sleep.SleepSource
 import io.github.anbu00001.nocturne.core.time.LocalClock
 import io.github.anbu00001.nocturne.data.NightEntity
 import io.github.anbu00001.nocturne.data.NightTotals
@@ -59,9 +49,6 @@ import io.github.anbu00001.nocturne.data.Sentinels
 import io.github.anbu00001.nocturne.data.WindowMetricEntity
 import io.github.anbu00001.nocturne.tone.Tone
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -76,8 +63,8 @@ import kotlinx.coroutines.withContext
 /** The regularity windows ending on the latest night that has a verdict. */
 data class Regularity(val endDate: String, val rows: List<WindowMetricEntity>)
 
-/** The payoff screen (spec §8): every harvested night, however long ago. */
-class PatternsViewModel(app: NocturneApp) : ViewModel() {
+/** Behind Month: every figure the app works out (spec §8), each with its limits one tap away. */
+class DetailsViewModel(app: NocturneApp) : ViewModel() {
     /** Null until the first read, so "no nights yet" is not flashed while loading. */
     val nights: StateFlow<List<NightTotals>?> = app.database.sessions().observeNightTotals()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -98,8 +85,8 @@ class PatternsViewModel(app: NocturneApp) : ViewModel() {
 }
 
 @Composable
-fun PatternsScreen(app: NocturneApp) {
-    val vm = viewModel { PatternsViewModel(app) }
+fun DetailsScreen(app: NocturneApp) {
+    val vm = viewModel { DetailsViewModel(app) }
     val loaded by vm.nights.collectAsStateWithLifecycle()
     val sleep by vm.sleep.collectAsStateWithLifecycle()
     val regularity by vm.regularity.collectAsStateWithLifecycle()
@@ -110,8 +97,8 @@ fun PatternsScreen(app: NocturneApp) {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (nights.isEmpty()) {
             Text(Tone.Patterns.EMPTY, color = muted)
@@ -123,7 +110,6 @@ fun PatternsScreen(app: NocturneApp) {
             WeekSection(app, sleep)
             MusicSection(app, sleep)
             RhythmSection(app, sleep)
-            SleepChart(sleep)
             RegularitySection(regularity)
             ShiftsSection(app, sleep)
             GapsSection(app)
@@ -142,7 +128,7 @@ private fun ShiftsSection(app: NocturneApp, nights: List<NightEntity>) {
         report = withContext(Dispatchers.IO) { Sentinels(app.database, app.deviceProfile.sleepConfig()).assess() }
     }
     val current = report ?: return
-    Text(Tone.Shifts.SECTION, style = MaterialTheme.typography.titleMedium)
+    SectionTitle(Tone.Shifts.SECTION, Tone.Shifts.NOTE)
     Text(
         when (val onset = current.onset) {
             is SentinelResult.Withheld -> Tone.Shifts.onsetWithheld(onset.have, onset.need)
@@ -163,7 +149,6 @@ private fun ShiftsSection(app: NocturneApp, nights: List<NightEntity>) {
         },
         color = if (current.sri is SentinelResult.Shift) MaterialTheme.colorScheme.onSurface else muted,
     )
-    Text(Tone.Shifts.NOTE, style = MaterialTheme.typography.bodySmall, color = muted)
 }
 
 private fun probabilityText(p: Double): String = "%.2f".format(p)
@@ -179,7 +164,7 @@ private fun onsetClock(minutesAfterNoon: Double): String =
 @Composable
 private fun RegularitySection(regularity: Regularity?) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Text(Tone.Patterns.REGULARITY, style = MaterialTheme.typography.titleMedium)
+    SectionTitle(Tone.Patterns.REGULARITY, Tone.Patterns.REGULARITY_NOTE)
     val rows = regularity?.rows.orEmpty()
     for (days in listOf(7, 28)) {
         val byKey = rows.filter { it.windowDays == days }.mapNotNull { row -> runCatching { MetricKey.valueOf(row.metric) }.getOrNull()?.let { it to row } }.toMap()
@@ -202,7 +187,6 @@ private fun RegularitySection(regularity: Regularity?) {
             Text(Tone.Patterns.SCREEN_RHYTHM_NOT_REST, style = MaterialTheme.typography.bodySmall, color = muted)
         }
     }
-    Text(Tone.Patterns.REGULARITY_NOTE, style = MaterialTheme.typography.bodySmall, color = muted)
 }
 
 private fun metricLine(key: MetricKey, row: WindowMetricEntity): String {
@@ -231,129 +215,6 @@ private fun metricLine(key: MetricKey, row: WindowMetricEntity): String {
     }
 }
 
-private const val SLEEP_CHART_NIGHTS = 28L
-
-/**
- * One floating bar per night from sleep onset down to wake, on a clock axis that runs down the page like a
- * sleep diary. A single series: the title names it; lighter bars mark estimates and the note says so in
- * words, so the distinction never rests on shade alone. Tapping a bar shows its exact times as text.
- */
-@Composable
-private fun SleepChart(nights: List<NightEntity>) {
-    val colors = MaterialTheme.colorScheme
-    val muted = colors.onSurfaceVariant
-    Text(Tone.Patterns.SLEEP, style = MaterialTheme.typography.titleMedium)
-    val slept = nights.filter { it.noSleep || (it.estimatedSleepOnset != null && it.estimatedWakeTime != null) }
-    if (slept.isEmpty()) {
-        Text(Tone.Patterns.SLEEP_EMPTY, color = muted)
-        return
-    }
-    val byDate = slept.associateBy { LocalDate.parse(it.dateOfNight) }
-    val last = byDate.keys.max()
-    val first = maxOf(byDate.keys.min(), last.minusDays(SLEEP_CHART_NIGHTS - 1))
-    val slots = generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.toList()
-
-    // Minutes after noon on each night's own date, so a 13:00 wake sits below a 01:00 onset.
-    fun sinceNoon(date: LocalDate, ts: Long, offsetMinutes: Int): Long {
-        val noonUtc = date.toEpochDay() * LocalClock.DAY_MS + LocalClock.NIGHT_BOUNDARY_HOUR * LocalClock.HOUR_MS -
-            offsetMinutes * LocalClock.MINUTE_MS
-        return (ts - noonUtc) / LocalClock.MINUTE_MS
-    }
-    val spans = slots.mapNotNull { date ->
-        val n = byDate[date] ?: return@mapNotNull null
-        val onset = n.estimatedSleepOnset ?: return@mapNotNull null
-        val wake = n.estimatedWakeTime ?: return@mapNotNull null
-        date to (sinceNoon(date, onset, n.utcOffsetMinutes) to sinceNoon(date, wake, n.utcOffsetMinutes))
-    }.toMap()
-    val step = 120.0
-    // Sleepless nights have no span; with only those, the axis shows an ordinary night, 22:00 to 06:00.
-    val top = spans.values.minOfOrNull { it.first }?.let { (floor(it / step) * step).toLong() } ?: (10 * 60L)
-    val bottom = maxOf(spans.values.maxOfOrNull { it.second }?.let { (ceil(it / step) * step).toLong() } ?: 0L, top + 8 * 60)
-
-    var selected by remember(slept) { mutableStateOf(last) }
-    val measurer = rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = muted)
-    val axisWidth = 36.dp
-    val xLabelHeight = 20.dp
-
-    Canvas(
-        Modifier
-            .fillMaxWidth()
-            .height(240.dp)
-            .pointerInput(slots) {
-                detectTapGestures { tap ->
-                    val slotWidth = (size.width - axisWidth.toPx()) / slots.size
-                    val index = ((tap.x - axisWidth.toPx()) / slotWidth).toInt()
-                    slots.getOrNull(index)?.takeIf { it in byDate }?.let { selected = it }
-                }
-            },
-    ) {
-        val left = axisWidth.toPx()
-        // Half a label of air above and below, so the first and last clock labels centre on their gridlines.
-        val pad = measurer.measure("00:00", labelStyle).size.height / 2f
-        val plotTop = pad
-        val plotHeight = size.height - xLabelHeight.toPx() - 2 * pad
-        fun y(minutes: Long) = plotTop + (minutes - top).toFloat() / (bottom - top) * plotHeight
-
-        var tick = top
-        while (tick <= bottom) {
-            val ty = y(tick)
-            drawLine(colors.outlineVariant, Offset(left, ty), Offset(size.width, ty), strokeWidth = 1f)
-            val layout = measurer.measure(minuteText(Math.floorMod(tick + 12 * 60, LocalClock.MINUTES_PER_DAY.toLong()).toInt()), labelStyle)
-            drawText(layout, topLeft = Offset(0f, ty - layout.size.height / 2f))
-            tick += step.toLong()
-        }
-
-        val slotWidth = (size.width - left) / slots.size
-        val barWidth = minOf(slotWidth - 2.dp.toPx(), 24.dp.toPx()).coerceAtLeast(2f)
-        val radius = CornerRadius(minOf(4.dp.toPx(), barWidth / 2))
-        slots.forEachIndexed { i, date ->
-            val n = byDate[date] ?: return@forEachIndexed
-            val reported = n.source == SleepSource.USER_REPORTED
-            val alpha = when {
-                reported -> 1f
-                date == selected -> 0.8f
-                else -> 0.45f
-            }
-            val cx = left + (i + 0.5f) * slotWidth
-            if (n.noSleep) {
-                val r = minOf(barWidth / 2, 6.dp.toPx())
-                drawCircle(colors.primary.copy(alpha = maxOf(alpha, 0.6f)), r, Offset(cx, plotTop + r + 2.dp.toPx()), style = Stroke(1.5.dp.toPx()))
-                return@forEachIndexed
-            }
-            val (onset, wake) = spans[date] ?: return@forEachIndexed
-            drawRoundRect(
-                colors.primary.copy(alpha = alpha),
-                Offset(cx - barWidth / 2, y(onset)),
-                Size(barWidth, y(wake) - y(onset)),
-                radius,
-            )
-        }
-
-        listOf(slots.first(), slots.last()).distinct().forEach { date ->
-            val i = slots.indexOf(date)
-            val layout = measurer.measure(shortDate(date.toString()), labelStyle)
-            val cx = left + (i + 0.5f) * slotWidth
-            drawText(layout, topLeft = Offset((cx - layout.size.width / 2f).coerceIn(left, size.width - layout.size.width), size.height - layout.size.height))
-        }
-    }
-
-    byDate[selected]?.let { n ->
-        val source = if (n.source == SleepSource.USER_REPORTED) Tone.Patterns.SOURCE_REPORTED else Tone.Patterns.SOURCE_ESTIMATED
-        val onset = n.estimatedSleepOnset
-        val wake = n.estimatedWakeTime
-        Text(
-            if (onset == null || wake == null) {
-                Tone.Sleep.noSleepDetail(shortDate(n.dateOfNight), source)
-            } else {
-                Tone.Patterns.sleepDetail(shortDate(n.dateOfNight), clockText(onset, n.utcOffsetMinutes), clockText(wake, n.utcOffsetMinutes), source)
-            },
-        )
-    }
-    Text(Tone.Patterns.SLEEP_NOTE, style = MaterialTheme.typography.bodySmall, color = muted)
-    if (slept.any { it.noSleep }) Text(Tone.Sleep.CHART_NO_SLEEP, style = MaterialTheme.typography.bodySmall, color = muted)
-}
-
 private val NightLabelsKey = ExtraStore.Key<List<String>>()
 
 private val NightLabelFormatter = CartesianValueFormatter { context, x, _ ->
@@ -377,7 +238,7 @@ private fun NightColumnChart(
     val label = rememberTextComponent(style = TextStyle(color = colors.onSurfaceVariant, fontSize = 11.sp))
     val axisLine = rememberLineComponent(Fill(colors.outlineVariant), 1.dp)
 
-    Text(title, style = MaterialTheme.typography.titleMedium)
+    SectionTitle(title)
     CartesianChartHost(
         chart = rememberCartesianChart(
             rememberColumnCartesianLayer(
@@ -398,6 +259,4 @@ private fun NightColumnChart(
     )
 }
 
-private val shortFormat = DateTimeFormatter.ofPattern("d MMM")
-
-private fun shortDate(isoDate: String): String = LocalDate.parse(isoDate).format(shortFormat)
+private fun shortDate(isoDate: String): String = shortDate(LocalDate.parse(isoDate))

@@ -339,6 +339,21 @@ Checks:
 - **Music (schema 10), added the same evening at your request.** Installed 21:51 after the same checklist on a fresh copy (schema 9 to 10, 163,500 raw events before and after, PROCEED at 97%), and a build with the per-day lines at 21:54 (no schema change). On the phone: `user_version` 10, Room's identity hash for schema 10, 163,500 raw events, 68 nights. **This was a second schema install in one evening**: schema 9 was already on the phone when the music request arrived, so the two could not be folded into one.
 - **Not seen**: the widget on the home screen, the "About right" button, "This week" on Patterns and Tonight's laptop line. All need the screen, and it was night. No night was confirmed from the laptop: whether an estimate is about right is yours to say. The laptop's watcher and server were restarted at 21:55 so they run the music code; nothing was playing then, so no music row has crossed yet. A build with the cut for players left paused went on at 21:58 and the check-in build at 22:06 (both schema 10; before the last, a fresh copy passed LiveDatabaseTest with the cache off, 163,506 raw events before and after). Debug commands: `--es night YYYY-MM-DD --ez confirm true`, `--es glance show`, `--es music show`, `--es mind show`. No check-in was written from the laptop.
 
+## Redesign: fewer words, one ribbon (2026-12-23)
+
+Built and tested on the laptop, not yet installed. The reasons are in [REDESIGN.md](REDESIGN.md).
+
+- **Two screens instead of five tabs**: Night (this evening's panel once the evening window opens) and Month. Settings is an icon, with a dot when something needs attention. Focus is a row in Settings; statistics, gap questions and their explanations are in Details; harvester, classifier and sync internals are in Advanced.
+- **The ribbon** (`core/ribbon`, `RibbonPainter`): 18:00 to 12:00, widened when a sleep falls outside it. Estimated edges are blurred by their uncertainty, entered ones are crisp, phone use shows as nicks. Screens and widgets draw it with the same code.
+- **Schema 11**: `nights.rivalSleepOnset` and `rivalWakeTime` keep the model's second-best stretch for "Which looks right?", and `restored_nights` holds nights brought back from the laptop. The first start after the update recomputes every night, which fills the new columns.
+- **Choosing one of the two times counts as a confirmation**, like "Right": the times are the model's own, so they teach no corrective offset.
+- **Restored nights** (`nocturne_aw.py restore <file>`, over USB or wireless adb) stand only before the phone's own first raw event. Estimates stay estimates and entered nights stay entered. Raw events, light samples and check-ins are not in the laptop's copy and cannot be rebuilt.
+- **Removed**: the gap card above the screens and its free-text note. Details still asks about gaps.
+- **Wording**: strings on Night, Month, Settings and the widgets live in `Brief.kt`, at most 8 words each, enforced by `ToneAuditTest`.
+- **Tests**: `ScreensTest` and `NocturneWidgetTest` draw each screen and widget size to `app/build/screens/`; `WholeAppTest` starts the real application on a database of restored nights, opens every screen and fixes a night.
+
+Still to check on the phone: Google Pay, the schema 10 to 11 update on a copy of the phone's database, how ColorOS sizes the widget, dragging an edge by finger, and the restore over adb.
+
 ## Phase 3 readiness
 
 What each step needs, and what is already in place.

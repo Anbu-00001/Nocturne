@@ -13,7 +13,7 @@ import java.time.LocalDate
 data class AppTime(val packageName: String, val foregroundMs: Long)
 
 /**
- * What the home-screen widget and the top of Patterns say: the latest finished night, the week beside the four before
+ * What the home-screen widget and the top of Details say: the latest finished night, the week beside the four before
  * it, and whether the laptop has gone quiet. Like [Sentinels], nothing is stored; it is read from what the last recompute
  * wrote, so it can never disagree with the night screens.
  */
@@ -87,6 +87,14 @@ class SleepConfirmations(private val db: NocturneDatabase) {
             else -> return false
         }
         db.sleep().upsertReport(report)
+        return true
+    }
+
+    /** One of the two answers offered for an unsure night. False when the user has already said something else about it. */
+    suspend fun choose(nightDate: String, onsetTs: Long, wakeTs: Long, utcOffsetMinutes: Int, now: Long): Boolean {
+        val night = db.sleep().night(nightDate) ?: return false
+        if (wakeTs <= onsetTs || night.source != SleepSource.INFERRED || db.sleep().report(nightDate) != null) return false
+        db.sleep().upsertReport(SleepReportEntity(nightDate, onsetTs, wakeTs, utcOffsetMinutes, now, confirmed = true))
         return true
     }
 }
