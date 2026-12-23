@@ -305,13 +305,41 @@ def save_summary(device: str, nights: str) -> None:
         summary.keeping_window_of(PhoneSummary.load()).save()
 
 
+def older_history(aw: ActivityWatch, bucket: str, is_older) -> list[dict]:
+    """
+    What the laptop holds from before the phone's own history begins. A reinstalled app starts empty, and this is then the
+    only copy, so it is written to a file before the bucket is touched: a laptop that shuts down between the delete and the
+    insert loses nothing. Events the phone covers again (restored nights) are left to the phone.
+    """
+    path = state_dir() / "history" / f"{bucket}.json"
+    archived = json.loads(path.read_text()) if path.exists() else []
+    held = [{k: e[k] for k in ("timestamp", "duration", "data")} for e in aw.events(bucket, 0, now_ms() + 366 * 86_400_000)]
+    found = {(parse_ts(e["timestamp"]), json.dumps(e["data"], sort_keys=True)): e for e in [*archived, *filter(is_older, held)]}
+    merged = [found[key] for key in sorted(found)]
+    if merged != archived:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(merged))
+        temp.chmod(0o600)
+        temp.replace(path)
+    return [e for e in merged if is_older(e)]
+
+
 def rebuild_buckets(aw: ActivityWatch, device: str, sessions: str, nights: str) -> dict:
-    """Derived rows change with every recompute, so each bucket is rebuilt whole from the phone's full history."""
+    """
+    Derived rows change with every recompute, so each bucket is rebuilt from the phone's full history. Anything older than
+    the phone's first session or night is kept: the app was removed from the phone once, and its history with it.
+    """
+    first_start = min((int(r["startTs"]) for r in rows(sessions)), default=None)
+    first_night = min((r["dateOfNight"] for r in rows(nights)), default=None)
     counts = {}
-    for bucket, kind, events in (
-        (f"nocturne-sessions_{device}", "nocturne.session", session_events(sessions)),
-        (f"nocturne-sleep_{device}", "nocturne.sleep", sleep_events(nights)),
+    for bucket, kind, events, is_older in (
+        (f"nocturne-sessions_{device}", "nocturne.session", session_events(sessions),
+         lambda e: first_start is None or event_interval(e)[1] <= first_start),
+        (f"nocturne-sleep_{device}", "nocturne.sleep", sleep_events(nights),
+         lambda e: first_night is None or e["data"]["night"] < first_night),
     ):
+        events = older_history(aw, bucket, is_older) + events
         aw.delete_bucket(bucket)
         aw.create_bucket(bucket, kind, hostname=device)
         aw.insert(bucket, events)

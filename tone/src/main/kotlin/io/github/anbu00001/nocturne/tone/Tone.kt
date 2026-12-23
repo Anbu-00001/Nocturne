@@ -168,9 +168,8 @@ object Tone {
         const val TITLE = "Before anything is recorded"
         const val STEP_USAGE = "Usage access"
         const val USAGE_ACCESS_BODY =
-            "Nocturne reads the screen-on, unlock and app events Android already logs, and copies them " +
-                "into a database on this phone before Android deletes them after about 10 days. " +
-                "Nothing leaves the phone: the app has no internet permission."
+            "Nocturne copies the screen, unlock and app events Android already logs, before Android deletes them after about 10 days. " +
+                "They stay on this phone and, if you pair one, your own laptop on home Wi-Fi."
         const val USAGE_ACCESS_BUTTON = "Open usage access settings"
         const val USAGE_ACCESS_GRANTED = "Usage access granted."
         const val STEP_BATTERY = "Background running"

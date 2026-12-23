@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -164,6 +166,36 @@ class Server(unittest.TestCase):
         bucket = FakeActivityWatch.buckets["nocturne-sessions_CPH2591"]
         self.assertEqual({"client": "nocturne", "type": "nocturne.session", "hostname": "CPH2591"}, bucket["meta"])
         self.assertEqual(1, len(bucket["events"]))
+
+    def test_a_reinstalled_phone_does_not_take_the_older_history_with_it(self):
+        head_s = "startTs,endTs,kind,unlocked,trigger,countsAsGlance,dominantPackage\n"
+        head_n = "dateOfNight,onsetTs,wakeTs,confidence,source,noSleep,utcOffsetMinutes\n"
+        session = lambda start: f"{start},{start + 500},SHORT,true,UNKNOWN,false,app\n"
+        night = lambda date, onset, source="INFERRED": f"{date},{onset},{onset + 900},0.5,{source},false,330\n"
+        names = ("nocturne-sessions_CPH2591", "nocturne-sleep_CPH2591")
+
+        def held():
+            return ([aw.parse_ts(e["timestamp"]) for e in FakeActivityWatch.buckets[names[0]]["events"]],
+                    [(e["data"]["night"], e["data"]["source"]) for e in FakeActivityWatch.buckets[names[1]]["events"]])
+
+        with tempfile.TemporaryDirectory() as state, mock.patch.dict(os.environ, {"XDG_STATE_HOME": state}):
+            aw.rebuild_buckets(self.client, "CPH2591", head_s + session(1000) + session(3000), head_n + night("2026-11-20", 1000) + night("2026-11-21", 3000))
+            before = held()
+            aw.rebuild_buckets(self.client, "CPH2591", head_s, head_n)
+            self.assertEqual(before, held(), "an empty phone")
+
+            fresh = (head_s + session(9000), head_n + night("2026-12-14", 9000))
+            for _ in range(2):
+                aw.rebuild_buckets(self.client, "CPH2591", *fresh)
+                self.assertEqual(([1000, 3000, 9000], [("2026-11-20", "INFERRED"), ("2026-11-21", "INFERRED"), ("2026-12-14", "INFERRED")]), held())
+
+            for name in names:
+                self.client.delete_bucket(name)
+            aw.rebuild_buckets(self.client, "CPH2591", *fresh)
+            self.assertEqual([1000, 3000, 9000], held()[0], "a shutdown between the delete and the insert")
+
+            aw.rebuild_buckets(self.client, "CPH2591", fresh[0], head_n + night("2026-11-21", 3000, "USER_REPORTED") + night("2026-12-14", 9000))
+            self.assertEqual([("2026-11-20", "INFERRED"), ("2026-11-21", "USER_REPORTED"), ("2026-12-14", "INFERRED")], held()[1], "a restored night is the phone's")
 
     def test_the_laptop_file_reads_afk_and_display_buckets(self):
         start = ist("2026-09-16T23:00")

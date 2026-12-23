@@ -289,7 +289,8 @@ class Exchange(unittest.TestCase):
     def test_an_unchanged_phone_does_not_rebuild_the_buckets_but_a_missing_bucket_is_rebuilt(self):
         on_exchange = aw.on_exchange_for(self.client, self.args, log=lambda line: None)
         on_exchange(self.request, "192.168.1.102")
-        FakeActivityWatch.buckets["nocturne-sessions_CPH2591"]["events"].append({"marker": True})
+        FakeActivityWatch.buckets["nocturne-sessions_CPH2591"]["events"].append(
+            {**FakeActivityWatch.buckets["nocturne-sessions_CPH2591"]["events"][0], "data": {"marker": True}})
         on_exchange(self.request, "192.168.1.102")
         self.assertEqual(2, len(FakeActivityWatch.buckets["nocturne-sessions_CPH2591"]["events"]), "left alone when nothing changed")
         self.client.delete_bucket("nocturne-sleep_CPH2591")
