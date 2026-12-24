@@ -71,6 +71,34 @@ class DigestsTest {
         assertNull(glance.laptopQuietSince)
     }
 
+    /** Nights restored from the laptop have times and nothing else: no app, no music and no alarm was seen, nor was there none. */
+    @Test
+    fun nightsFromBeforeTheRecordAreCountedNeitherWithNorWithoutAnything() = runTest {
+        val first = LocalDate.parse("2026-10-20")
+        for (i in 0 until 24) {
+            val date = first.plusDays(i.toLong())
+            val onset = ist(date.toString(), "23:30")
+            db.sleep().upsertNights(listOf(night(date.toString(), onset, onset + 7 * HOUR)))
+            if (i < 12) continue
+            // The phone's own record: the game every other night, and an alarm in every morning.
+            use(ist(date.toString(), "12:30"), "com.example.mail", 15)
+            if (i % 2 == 0) use(onset - HOUR, GAME, 20)
+            db.sessions().insertAll(listOf(session(onset + 7 * HOUR, 10_000).copy(trigger = WakeTrigger.ALARM, unlocked = false, nightDate = date.toString())))
+            db.laptop().insertMusic(if (i % 2 == 0) listOf(LaptopMusicEntity("desk", onset - 2 * HOUR, onset - HOUR)) else emptyList())
+        }
+        db.rawEvents().insertAll(listOf(RawEvent(timestamp = ist("2026-11-01", "19:00"), utcOffsetMinutes = 330, eventType = 15, packageName = "android")))
+        val now = ist("2026-11-13", "21:00")
+        val split = checkNotNull(Digests(db).glance(now).week).lateApps.single { it.packageName == GAME }
+        assertEquals(6 to 6, split.withNights to split.withoutNights)
+        val music = checkNotNull(MusicHistory(db).report().split)
+        assertEquals(6 to 6, music.with.nights to music.without.nights)
+        val rhythm = MindHistory(db).report(now, 330)
+        val alarms = listOfNotNull(rhythm.alarmsEarlyWeek, rhythm.alarmsOther)
+        assertEquals("every recorded morning had one", 12 to 12, alarms.sumOf { it.mornings } to alarms.sumOf { it.nights })
+        assertEquals(12, BedtimeAlarms(db).summary(listOf("com.example.clock"), first).nights)
+        assertEquals("the nights themselves all count", 23, rhythm.jumps?.pairs)
+    }
+
     @Test
     fun aLaptopThatLastSentUseDaysAgoIsQuietAndAFreshOneIsNot() = runTest {
         val covered = ist("2026-10-16", "09:50")
@@ -121,6 +149,69 @@ class DigestsTest {
         assertEquals(42L, db.sleep().report("2026-09-06")?.reportedAt)
     }
 
+    /** The row may have moved between the picture and the tap, as after a laptop's import: a Yes is about what was read. */
+    @Test
+    fun aYesKeepsTheTimesThatWereShown() = runTest {
+        seedTwelveNights()
+        NightRecomputer(db).recomputeAll(SleepConfig())
+        val shown = db.sleep().night("2026-09-05")!!
+        val onset = shown.estimatedSleepOnset!!
+        val wake = shown.estimatedWakeTime!!
+        db.sleep().upsertNights(listOf(shown.copy(estimatedSleepOnset = onset + HOUR, inferredSleepOnset = onset + HOUR)))
+        assertTrue(SleepConfirmations(db).choose("2026-09-05", onset, wake, 330, now = 42))
+        assertEquals(onset to wake, db.sleep().report("2026-09-05")!!.let { it.onsetTs to it.wakeTs })
+        assertFalse("the night is answered", SleepConfirmations(db).chooseNoSleep("2026-09-05", 330, now = 43))
+        assertFalse("no night runs backwards", SleepConfirmations(db).choose("2026-09-06", wake, onset, 330, now = 44))
+        assertTrue(SleepConfirmations(db).chooseNoSleep("2026-09-07", 330, now = 45))
+        assertTrue(db.sleep().report("2026-09-07")!!.let { it.noSleep && it.confirmed })
+        assertFalse("a night nobody knows of", SleepConfirmations(db).choose("2026-08-01", onset, wake, 330, now = 46))
+    }
+
+    /** Deriving every night again takes a moment, and what is said in it must find what was said before. */
+    @Test
+    fun theNightHoldsTheAnswerBeforeItIsDerivedAgain() = runTest {
+        seedTwelveNights()
+        NightRecomputer(db).recomputeAll(SleepConfig())
+        val nights = SleepConfirmations(db)
+        suspend fun row() = db.sleep().night("2026-09-05")!!
+        val before = row()
+        val onset = before.estimatedSleepOnset!!
+        val wake = before.estimatedWakeTime!!
+
+        assertTrue(nights.choose("2026-09-05", onset, wake, 330, now = 1))
+        assertEquals(before.copy(source = SleepSource.USER_REPORTED, confidence = 1f), row())
+        nights.takeBack("2026-09-05")
+        assertEquals(before, row())
+        assertNull(db.sleep().report("2026-09-05"))
+        assertTrue("Yes straight after Undo", nights.choose("2026-09-05", onset, wake, 330, now = 2))
+
+        nights.enter("2026-09-05", onset + HOUR, wake, 330, now = 3, sleepLatencyScore = 2)
+        assertEquals(onset + HOUR to SleepSource.USER_REPORTED, row().run { estimatedSleepOnset to source })
+        nights.enter("2026-09-05", onset, wake + HOUR, 330, now = 4)
+        assertEquals("moving an edge says nothing about falling asleep", 2, db.sleep().report("2026-09-05")!!.sleepLatencyScore)
+
+        nights.enterNoSleep("2026-09-05", 330, now = 5)
+        assertTrue(row().run { noSleep && estimatedSleepOnset == null && estimatedWakeTime == null && source == SleepSource.USER_REPORTED })
+        nights.takeBack("2026-09-05")
+        assertEquals(before, row())
+        // The full pass writes what the row already says.
+        nights.enter("2026-09-05", onset + HOUR, wake, 330, now = 6)
+        val entered = row()
+        NightRecomputer(db).recomputeAll(SleepConfig())
+        assertEquals(entered.run { listOf(estimatedSleepOnset, estimatedWakeTime, noSleep, confidence, source) }, row().run { listOf(estimatedSleepOnset, estimatedWakeTime, noSleep, confidence, source) })
+    }
+
+    @Test
+    fun takingBackANightTheModelHadNothingForLeavesItToTheNextPass() = runTest {
+        val entered = night("2026-09-20", ist("2026-09-20", "23:00"), ist("2026-09-21", "07:00")).copy(source = SleepSource.USER_REPORTED, confidence = 1f)
+        db.sleep().upsertNights(listOf(entered))
+        db.sleep().upsertReport(SleepReportEntity("2026-09-20", 1, 2, 330, 0))
+        SleepConfirmations(db).takeBack("2026-09-20")
+        assertEquals(entered, db.sleep().night("2026-09-20"))
+        assertNull(db.sleep().report("2026-09-20"))
+        SleepConfirmations(db).takeBack("2026-09-21")
+    }
+
     @Test
     fun aNightFoundSleeplessIsConfirmedAsNoSleep() = runTest {
         db.sleep().upsertNights(listOf(night("2026-09-20", null, null).copy(noSleep = true, inferredNoSleep = true, confidence = 0.9f)))
@@ -153,6 +244,30 @@ class DigestsTest {
         }
         assertTrue(csv.lines()[1].endsWith(",MOOD,4,3,2"))
         assertTrue(csv.lines()[2].endsWith(",MOOD,5,5,"))
+    }
+
+    /** Asked in an evening that ran past four, the tap is about the day that evening ended, and replaces that day's answer alone. */
+    @Test
+    fun aCheckInIsKeptForTheDayThatWasAskedAbout() = runTest {
+        val checkIns = CheckIns(db)
+        checkIns.save(CheckIn(2, 4), ist("2026-11-10", "21:30"), 330)
+        checkIns.save(CheckIn(5, 5), ist("2026-11-11", "09:00"), 330)
+        val late = checkIns.save(CheckIn(4, 3), ist("2026-11-11", "04:30"), 330, LocalDate.parse("2026-11-10"))
+        assertEquals(LocalDate.parse("2026-11-10"), late.day)
+        assertEquals(mapOf("2026-11-10" to CheckIn(4, 3), "2026-11-11" to CheckIn(5, 5)), checkIns.all(330).associate { it.day.toString() to it.checkIn })
+        assertEquals(CheckIn(5, 5), checkIns.today(ist("2026-11-11", "10:00"), 330)?.checkIn)
+    }
+
+    /** The day's row was kept from another zone's 04:00: an answer given after the journey is still about the same day. */
+    @Test
+    fun aCheckInAfterAJourneyReplacesTheSameDays() = runTest {
+        val checkIns = CheckIns(db)
+        checkIns.save(CheckIn(1, 1), ist("2026-11-09", "21:30"), 330)
+        checkIns.save(CheckIn(2, 4), ist("2026-11-10", "09:00"), 330)
+        checkIns.save(CheckIn(4, 3), ist("2026-11-10", "18:00"), 540)
+        assertEquals(mapOf("2026-11-09" to CheckIn(1, 1), "2026-11-10" to CheckIn(4, 3)), checkIns.all(540).associate { it.day.toString() to it.checkIn })
+        assertEquals(2, db.reflections().checkIns().size)
+        assertEquals(CheckIn(4, 3), checkIns.today(ist("2026-11-10", "18:01"), 540)?.checkIn)
     }
 
     @Test

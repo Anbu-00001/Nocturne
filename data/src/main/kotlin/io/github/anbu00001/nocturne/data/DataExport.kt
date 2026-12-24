@@ -45,10 +45,11 @@ object DataExport {
         Table("restored_nights"),
         Table("power_samples"),
         Table("light_samples"),
-        // A daily check-in (source MOOD) packs its taps into rating; they are also written out as three columns of 1 to 5.
+        // A daily check-in (source MOOD) packs its taps into rating; they are also written out as three columns of 1 to 5. Without a rating it is a good night.
         Table(
             "reflections",
-            "id, promptedAt, answeredAt, gapStartTs, gapEndTs, rating, note IS NOT NULL AS hasNote, dismissed, source, " +
+            "id, promptedAt, answeredAt, gapStartTs, gapEndTs, rating, note IS NOT NULL AS hasNote, dismissed, " +
+                "CASE WHEN source = 'MOOD' AND rating IS NULL THEN 'GOOD_NIGHT' ELSE source END AS source, " +
                 "CASE WHEN source = 'MOOD' THEN rating / 100 END AS pleasant, CASE WHEN source = 'MOOD' THEN rating / 10 % 10 END AS energy, " +
                 "CASE WHEN source = 'MOOD' AND rating % 10 > 0 THEN rating % 10 END AS tension",
         ),

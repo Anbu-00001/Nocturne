@@ -26,6 +26,9 @@ class MusicHistory(private val db: NocturneDatabase) {
     private companion object {
         /** A week and the four before it, as the week digest reads them. */
         const val DAYS = 35
+
+        /** Music that began up to this long before a stretch still counts in it. */
+        const val LEAD_MS = 12 * LocalClock.HOUR_MS
     }
 
     data class Report(
@@ -39,22 +42,39 @@ class MusicHistory(private val db: NocturneDatabase) {
         val days: List<DayMusic> = emptyList(),
     )
 
-    /** All music spans, phone and laptop, merged. */
-    suspend fun spans(): List<MusicSpan> {
-        val dataToTs = maxOf(db.rawEvents().lastTimestamp() ?: Long.MIN_VALUE, db.harvest().cursor() ?: Long.MIN_VALUE)
+    /** Music spans, phone and laptop, merged: all of them, or those in reach of [fromTs, toTs), which reads no more than that stretch. */
+    suspend fun spans(fromTs: Long = Long.MIN_VALUE, toTs: Long = Long.MAX_VALUE): List<MusicSpan> {
+        val from = if (fromTs == Long.MIN_VALUE) fromTs else fromTs - LEAD_MS
+        val dataToTs = minOf(toTs, maxOf(db.rawEvents().lastTimestamp() ?: Long.MIN_VALUE, db.harvest().cursor() ?: Long.MIN_VALUE))
         val types = listOf(EventType.FOREGROUND_SERVICE_START, EventType.FOREGROUND_SERVICE_STOP)
         val phone = PhoneMusic.PLAYBACK_SERVICES.flatMap { (packageName, className) ->
-            PhoneMusic.spans(db.rawEvents().componentEvents(packageName, className, types).map { it.timestamp to it.eventType }, dataToTs)
+            PhoneMusic.spans(db.rawEvents().componentEvents(packageName, className, types, from, toTs).map { it.timestamp to it.eventType }, dataToTs)
         }
         // A player left paused holds its service until the phone is next picked up; see PhoneMusic.kept.
-        val phoneScreen = db.sessions().startingFrom(Long.MIN_VALUE).map { MusicSpan(it.startTs, it.endTs) }
-        val laptop = db.laptop().allMusic().map { MusicSpan(it.startTs, it.endTs) }
+        val phoneScreen = db.sessions().startingBetween(from, toTs).map { MusicSpan(it.startTs, it.endTs) }
+        val laptop = db.laptop().musicBetween(from, toTs).map { MusicSpan(it.startTs, it.endTs) }
         return MusicNights.merged(PhoneMusic.kept(phone, phoneScreen) + laptop)
     }
 
-    suspend fun report(nights: List<NightEntity>? = null): Report {
+    /** One night's music, read from around that night alone; null without a sleep to be before. */
+    suspend fun of(night: NightEntity): NightMusic? {
+        val onset = night.estimatedSleepOnset ?: return null
+        val wake = night.estimatedWakeTime ?: return null
+        val from = minOf(eveningFrom(night, onset), onset - MusicNights.LAST_HOUR_MS)
+        val screens = db.sessions().startingBetween(from - LocalClock.DAY_MS, onset).map { MusicSpan(it.startTs, it.endTs) } +
+            db.laptop().overlapping(from, onset).map { MusicSpan(it.startTs, it.endTs) }
+        return MusicNights.forNight(spans(from, wake), eveningFrom(night, onset), onset, screens, wake)
+    }
+
+    /** The evening as the light model cuts it: from the window's start to onset. An onset before the window opened leaves only the last hour. */
+    private fun eveningFrom(night: NightEntity, onset: Long): Long {
+        val window = EveningWindow(night.eveningWindowStartMinute, night.eveningWindowEndMinute)
+        return EveningLight.interval(LocalDate.parse(night.dateOfNight), night.utcOffsetMinutes, window, onset, Long.MAX_VALUE)?.startTs ?: onset
+    }
+
+    suspend fun report(): Report {
         val merged = spans()
-        val rows = nights ?: db.sleep().nights()
+        val rows = db.sleep().nights()
         // Any screen in use: every phone session and every laptop span. A few thousand rows, read once.
         val screens = MusicNights.merged(
             db.sessions().startingFrom(Long.MIN_VALUE).map { MusicSpan(it.startTs, it.endTs) } +
@@ -62,15 +82,14 @@ class MusicHistory(private val db: NocturneDatabase) {
         )
         val byNight = LinkedHashMap<String, NightMusic>()
         val forSplit = ArrayList<MusicNight>()
+        val recordedFrom = db.recordedFrom()
         for (night in rows) {
             val onset = night.estimatedSleepOnset ?: continue
             val wake = night.estimatedWakeTime ?: continue
-            val window = EveningWindow(night.eveningWindowStartMinute, night.eveningWindowEndMinute)
-            // The evening as the light model cuts it: from the window's start to onset. An onset before the window opened leaves only the last hour.
-            val evening = EveningLight.interval(LocalDate.parse(night.dateOfNight), night.utcOffsetMinutes, window, onset, Long.MAX_VALUE)
-            val from = evening?.startTs ?: onset
+            val from = eveningFrom(night, onset)
             val music = MusicNights.forNight(merged, from, onset, screens.filter { it.endTs > from - LocalClock.DAY_MS && it.startTs < onset }, wake)
             byNight[night.dateOfNight] = music
+            if (from < recordedFrom) continue
             forSplit += MusicNight(
                 onsetMinute = ChangeSentinel.onsetMinutesAfterNoon(onset, night.utcOffsetMinutes),
                 sleepMinutes = (wake - onset).toDouble() / LocalClock.MINUTE_MS,

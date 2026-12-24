@@ -147,6 +147,7 @@ class NightRecomputer(private val db: NocturneDatabase, private val display: Dis
             dataFromTs = raw.firstTimestamp() ?: Long.MAX_VALUE,
             dataToTs = dataToTs,
             laptop = LaptopActivity.merged(laptopSpans.map { it.toLaptopSpan() }),
+            goodNights = GoodNights(db).byNight(),
         ).filter { from == null || it.date >= from }
         val fresh = SleepNights.infer(context, inputs, reports, config).associateBy { it.date }
         val all = context + fresh.values.sortedBy { it.date }

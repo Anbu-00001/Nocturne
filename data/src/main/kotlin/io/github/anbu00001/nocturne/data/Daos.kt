@@ -52,13 +52,22 @@ abstract class RawEventDao {
     @Query("SELECT EXISTS(SELECT 1 FROM raw_events WHERE eventType = :type AND timestamp >= :sinceTs)")
     abstract suspend fun anySince(type: Int, sinceTs: Long): Boolean
 
-    /** One component's events of the given types, in harvest order: a playback service's starts and stops. */
+    /** One component's events of the given types in [fromTs, toTs), in harvest order: a playback service's starts and stops. */
     @Query(
         """SELECT e.timestamp AS timestamp, e.eventType AS eventType FROM raw_events e JOIN event_components c ON c.id = e.componentId
            WHERE c.packageName = :packageName AND c.className = :className AND e.eventType IN (:types)
+             AND e.timestamp >= :fromTs AND e.timestamp < :toTs
            ORDER BY e.timestamp, e.id""",
     )
-    abstract suspend fun componentEvents(packageName: String, className: String, types: List<Int>): List<TimedEvent>
+    abstract suspend fun componentEvents(packageName: String, className: String, types: List<Int>, fromTs: Long, toTs: Long): List<TimedEvent>
+
+    /** The packages named by events of one type in [fromTs, toTs), in time order: with ACTIVITY_RESUMED, each app as it came to the front. */
+    @Query(
+        """SELECT e.timestamp AS timestamp, c.packageName AS packageName FROM raw_events e JOIN event_components c ON c.id = e.componentId
+           WHERE e.eventType = :type AND e.timestamp >= :fromTs AND e.timestamp < :toTs
+           ORDER BY e.timestamp, e.id""",
+    )
+    abstract suspend fun packagesAt(type: Int, fromTs: Long, toTs: Long): List<TimedPackage>
 
     @Query("SELECT MIN(timestamp) FROM raw_events")
     abstract suspend fun firstTimestamp(): Long?
@@ -100,6 +109,8 @@ data class NightTotals(
 
 data class TimedEvent(val timestamp: Long, val eventType: Int)
 
+data class TimedPackage(val timestamp: Long, val packageName: String)
+
 data class PackageCount(val packageName: String, val n: Int)
 
 @Dao
@@ -113,6 +124,10 @@ interface SessionDao {
     /** session_apps rows go with them (ON DELETE CASCADE). */
     @Query("DELETE FROM sessions WHERE startTs >= :fromTs")
     suspend fun deleteFrom(fromTs: Long)
+
+    /** When this phone's own record begins. */
+    @Query("SELECT MIN(startTs) FROM sessions")
+    suspend fun firstStart(): Long?
 
     @Query("SELECT MAX(startTs) FROM sessions WHERE startTs < :beforeTs")
     suspend fun lastStartBefore(beforeTs: Long): Long?
@@ -214,7 +229,7 @@ interface ReflectionDao {
     @Insert
     suspend fun insert(reflection: ReflectionEntity): Long
 
-    /** Rows asked or labelled since [sinceTs], and older rows about gaps that ended since then. Daily check-ins are not gap rows and are left out. */
+    /** Rows asked or labelled since [sinceTs], and older rows about gaps that ended since then. Check-ins and good nights are not gap rows and are left out. */
     @Query("SELECT * FROM reflections WHERE source != 'MOOD' AND (promptedAt >= :sinceTs OR gapEndTs >= :sinceTs) ORDER BY promptedAt, id")
     suspend fun since(sinceTs: Long): List<ReflectionEntity>
 
@@ -234,14 +249,26 @@ interface ReflectionDao {
     fun observeCount(): Flow<Int>
 
     /** Daily check-ins, oldest day first; gapStartTs is the start of the day each is about. */
-    @Query("SELECT * FROM reflections WHERE source = 'MOOD' ORDER BY gapStartTs")
+    @Query("SELECT * FROM reflections WHERE source = 'MOOD' AND rating IS NOT NULL ORDER BY gapStartTs")
     suspend fun checkIns(): List<ReflectionEntity>
 
-    @Query("SELECT * FROM reflections WHERE source = 'MOOD' ORDER BY gapStartTs")
+    @Query("SELECT * FROM reflections WHERE source = 'MOOD' AND rating IS NOT NULL ORDER BY gapStartTs")
     fun observeCheckIns(): Flow<List<ReflectionEntity>>
 
-    @Query("DELETE FROM reflections WHERE source = 'MOOD' AND gapStartTs = :dayStartTs")
+    /** The day's row wherever its 04:00 fell, as [deleteGoodNight] does it. */
+    @Query("DELETE FROM reflections WHERE source = 'MOOD' AND rating IS NOT NULL AND gapStartTs > :dayStartTs - 43200000 AND gapStartTs < :dayStartTs + 43200000")
     suspend fun deleteCheckIn(dayStartTs: Long)
+
+    /** Good nights, oldest first; gapStartTs is the noon before the night each was said on. */
+    @Query("SELECT * FROM reflections WHERE source = 'MOOD' AND rating IS NULL ORDER BY gapStartTs")
+    suspend fun goodNights(): List<ReflectionEntity>
+
+    @Query("SELECT * FROM reflections WHERE source = 'MOOD' AND rating IS NULL ORDER BY gapStartTs")
+    fun observeGoodNights(): Flow<List<ReflectionEntity>>
+
+    /** The night's row wherever its noon fell: the phone's clock may have changed zone since the tap, never by half a day. */
+    @Query("DELETE FROM reflections WHERE source = 'MOOD' AND rating IS NULL AND gapStartTs > :nightStartTs - 43200000 AND gapStartTs < :nightStartTs + 43200000")
+    suspend fun deleteGoodNight(nightStartTs: Long)
 
     @Query("SELECT nightDate AS nightDate, startTs AS startTs FROM sessions WHERE trigger = 'ALARM' AND nightDate >= :fromNight ORDER BY startTs")
     suspend fun alarmWakes(fromNight: String): List<AlarmWake>
@@ -310,17 +337,12 @@ interface LaptopDao {
     @Query("SELECT * FROM laptop_music ORDER BY startTs")
     suspend fun allMusic(): List<LaptopMusicEntity>
 
+    @Query("SELECT * FROM laptop_music WHERE startTs >= :fromTs AND startTs < :toTs ORDER BY startTs")
+    suspend fun musicBetween(fromTs: Long, toTs: Long): List<LaptopMusicEntity>
+
     /** Gaps sharing any time with [fromTs, toTs]. */
     @Query("SELECT * FROM laptop_gaps WHERE fromTs < :toTs AND toTs > :fromTs ORDER BY fromTs")
     suspend fun gapsOverlapping(fromTs: Long, toTs: Long): List<LaptopGapEntity>
-
-    /** [overlapping] as it changes, for a night's timeline. */
-    @Query(
-        """SELECT * FROM laptop_spans
-           WHERE startTs >= :fromTs - 86400000 AND startTs <= :toTs AND endTs >= :fromTs
-           ORDER BY startTs""",
-    )
-    fun observeOverlapping(fromTs: Long, toTs: Long): Flow<List<LaptopSpanEntity>>
 
     @Upsert
     suspend fun upsertHost(host: LaptopHostEntity)
@@ -413,6 +435,9 @@ interface SleepDao {
 
     @Query("SELECT * FROM power_samples WHERE timestamp >= :fromTs ORDER BY timestamp")
     suspend fun powerSamplesFrom(fromTs: Long): List<PowerSampleEntity>
+
+    @Query("SELECT * FROM power_samples WHERE timestamp >= :fromTs AND timestamp < :toTs ORDER BY timestamp")
+    suspend fun powerSamplesBetween(fromTs: Long, toTs: Long): List<PowerSampleEntity>
 }
 
 @Dao

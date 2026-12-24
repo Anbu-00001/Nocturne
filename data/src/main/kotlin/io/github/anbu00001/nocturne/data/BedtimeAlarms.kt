@@ -17,11 +17,12 @@ class BedtimeAlarms(private val db: NocturneDatabase) {
         return BedtimeAlarm.find(dao.clockUses(clockPackages, start, start + LocalClock.DAY_MS), dao.alarmRings(start, start + LocalClock.DAY_MS), start)
     }
 
-    /** Nights from [fromNight] that have an onset, and where that onset fell against an alarm set for the night. */
+    /** Nights from [fromNight] on this phone's record that have an onset, and where that onset fell against an alarm set for the night. */
     suspend fun summary(clockPackages: List<String>, fromNight: LocalDate): BedtimeAlarmSummary {
-        val nights = db.sleep().nights().filter { !it.noSleep && it.estimatedSleepOnset != null && LocalDate.parse(it.dateOfNight) >= fromNight }
-        if (nights.isEmpty()) return BedtimeAlarmSummary(0, 0, 0, null)
         fun start(n: NightEntity) = BedtimeAlarm.eveningStart(LocalDate.parse(n.dateOfNight).toEpochDay(), n.utcOffsetMinutes)
+        val recordedFrom = db.recordedFrom()
+        val nights = db.sleep().nights().filter { !it.noSleep && it.estimatedSleepOnset != null && LocalDate.parse(it.dateOfNight) >= fromNight && start(it) >= recordedFrom }
+        if (nights.isEmpty()) return BedtimeAlarmSummary(0, 0, 0, null)
         val from = nights.minOf(::start)
         val to = nights.maxOf(::start) + LocalClock.DAY_MS
         val dao = db.reflections()

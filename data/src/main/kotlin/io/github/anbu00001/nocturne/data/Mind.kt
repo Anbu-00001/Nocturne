@@ -12,6 +12,8 @@ import io.github.anbu00001.nocturne.core.mind.OnsetJumps
 import io.github.anbu00001.nocturne.core.music.MusicNights
 import io.github.anbu00001.nocturne.core.reflect.ReflectionSource
 import io.github.anbu00001.nocturne.core.time.LocalClock
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -24,8 +26,8 @@ class CheckIns(private val db: NocturneDatabase) {
 
     data class Entry(val day: LocalDate, val checkIn: CheckIn, val at: Long)
 
-    suspend fun save(checkIn: CheckIn, now: Long, offsetMinutes: Int): Entry = db.withTransaction {
-        val day = CheckIn.dayOf(now, offsetMinutes)
+    /** [day] is the one that was asked about, which past 04:00 in a long evening is not the one that has begun. */
+    suspend fun save(checkIn: CheckIn, now: Long, offsetMinutes: Int, day: LocalDate = CheckIn.dayOf(now, offsetMinutes)): Entry = db.withTransaction {
         val start = CheckIn.dayStartUtc(day, offsetMinutes)
         db.reflections().deleteCheckIn(start)
         db.reflections().insert(
@@ -45,6 +47,10 @@ class CheckIns(private val db: NocturneDatabase) {
 
     /** Every check-in, oldest first. The day is read back at [offsetMinutes]; a zone change moves no stored instant. */
     suspend fun all(offsetMinutes: Int): List<Entry> = db.reflections().checkIns().mapNotNull { it.toEntry(offsetMinutes) }
+
+    /** The same by day, again after every tap. */
+    fun observe(offsetMinutes: () -> Int): Flow<Map<LocalDate, CheckIn>> =
+        db.reflections().observeCheckIns().map { rows -> rows.mapNotNull { it.toEntry(offsetMinutes()) }.associate { it.day to it.checkIn } }
 }
 
 internal fun ReflectionEntity.toEntry(offsetMinutes: Int): CheckIns.Entry? {
@@ -55,7 +61,7 @@ internal fun ReflectionEntity.toEntry(offsetMinutes: Int): CheckIns.Entry? {
 }
 
 /**
- * Details' "Rhythm" section: what the stored history shows about the shape of days and nights, and the check-in beside
+ * Patterns' "Rhythm" figures: what the stored history shows about the shape of days and nights, and the check-in beside
  * it. Read from what recomputes wrote, nothing stored. It describes behaviour; it measures no mood and no hormone.
  */
 class MindHistory(private val db: NocturneDatabase) {
@@ -91,7 +97,9 @@ class MindHistory(private val db: NocturneDatabase) {
             .firstOrNull { it.endDate == latest && it.windowDays == 28 && it.metric == MetricKey.SOCIAL_JETLAG.name }?.value
 
         val alarms = db.reflections().alarmWakes(from.toString()).groupBy({ LocalDate.parse(it.nightDate) }, { it.startTs })
-        val judged = recent.map { LocalDate.parse(it.dateOfNight) }
+        // A morning before this phone's record had an alarm or had none; nobody knows.
+        val recordedFrom = db.recordedFrom()
+        val judged = recent.filter { it.estimatedWakeTime == null || it.estimatedWakeTime >= recordedFrom }.map { LocalDate.parse(it.dateOfNight) }
         val (early, other) = judged.partition { it.dayOfWeek in EARLY_WEEK }
 
         // Music and unlocks by check-in day (04:00 to 04:00), so a day here is the day a check-in is about.
@@ -117,7 +125,7 @@ class MindHistory(private val db: NocturneDatabase) {
                 day = entry.day,
                 checkIn = entry.checkIn,
                 sleepHours = sleepByMorning[entry.day],
-                musicHours = musicMs(entry.day, CheckIn.DAY_START_HOUR, CheckIn.DAY_START_HOUR + 24).toDouble() / LocalClock.HOUR_MS,
+                musicHours = (musicMs(entry.day, CheckIn.DAY_START_HOUR, CheckIn.DAY_START_HOUR + 24).toDouble() / LocalClock.HOUR_MS).takeIf { entry.day >= firstData },
                 pickups = unlocks[entry.day]?.toDouble(),
             )
         }

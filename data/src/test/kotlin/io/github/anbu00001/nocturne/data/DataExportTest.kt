@@ -72,6 +72,7 @@ class DataExportTest {
             ),
         )
         db.reflections().insert(ReflectionEntity(promptedAt = 5, answeredAt = 6, gapStartTs = 1, gapEndTs = 4, rating = 3, note = "private words", dismissed = false, source = ReflectionSource.PROMPT))
+        db.reflections().insert(ReflectionEntity(promptedAt = 7, answeredAt = 7, gapStartTs = 1, gapEndTs = 9, rating = null, note = null, dismissed = false, source = ReflectionSource.MOOD))
         db.laptop().insertSpans(listOf(LaptopSpanEntity("workbook", 100, 200, 0.25, null)))
         // More than a page, to cross the keyset boundary.
         repeat(5_003) { db.light().insert(LightSampleEntity(timestamp = it.toLong() * 30_000, ambientLux = 1.5f, screenBrightness = null, screenOn = true, foregroundPackage = null)) }
@@ -93,6 +94,7 @@ class DataExportTest {
         assertFalse(reflections.contains("private words"))
         assertEquals("id,promptedAt,answeredAt,gapStartTs,gapEndTs,rating,hasNote,dismissed,source,pleasant,energy,tension", reflections.lines().first())
         assertEquals("1,5,6,1,4,3,1,0,PROMPT,,,", reflections.lines()[1])
+        assertEquals("2,7,7,1,9,,0,0,GOOD_NIGHT,,,", reflections.lines()[2])
 
         val night = files.getValue("nights.csv").lines()
         val columns = night.first().split(',')
