@@ -13,7 +13,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Bump when sleep inference changes; the app then re-derives every night (spec §5). */
-const val SLEEP_MODEL_VERSION = 4
+const val SLEEP_MODEL_VERSION = 5
 
 /** One screen session as sleep inference sees it. */
 data class NightSession(
@@ -40,6 +40,8 @@ data class NightInput(
     val dataToTs: Long = Long.MAX_VALUE,
     /** When someone was using a computer (Phase 4), sorted and disjoint. Empty when no laptop reported. */
     val laptop: List<LongRange> = emptyList(),
+    /** When the user said good night, if they did. */
+    val goodNightTs: Long? = null,
 )
 
 /** How much a session says about the user being awake. */
@@ -92,6 +94,19 @@ data class SleepConfig(
      */
     val asleepLaptopPerHour: Double = 0.01,
     val awakeLaptopPerHour: Double = 1.0,
+    /**
+     * Saying good night is weighed as one more piece of evidence about the onset: a Student-t around the tap with this spread
+     * (and [priorDegreesOfFreedom]), so it settles which of two quiet stretches was meant. It marks putting the phone down,
+     * not falling asleep. An assumption, not fitted: no night has one yet.
+     */
+    val goodNightSdMin: Double = 20.0,
+    /**
+     * A minute or more of use that begins this soon after a good night means sleep had not come, so the moment moves to the
+     * end of it (see [SleepInference.settled]).
+     */
+    val goodNightSettleMs: Long = LocalClock.HOUR_MS,
+    /** How far a good night can be off is counted up to here: one said by mistake cannot drag a night to itself. */
+    val goodNightReachMin: Double = 180.0,
     val typicalDurationMin: Double = 7.5 * 60,
     val typicalDurationSdMin: Double = 2.0 * 60,
     /**
@@ -244,6 +259,7 @@ class SleepInference(private val config: SleepConfig = SleepConfig()) {
             weakBefore[i + 1] = weakBefore[i] + if (m.evidence == Evidence.WEAK) 1 else 0
         }
         val windowHours = (searchEnd - windowStart).toDouble() / LocalClock.HOUR_MS
+        val said = night.goodNightTs?.takeIf { it in windowStart until searchEnd }?.let { settled(it, marks, laptop.ranges) }
 
         val candidates = ArrayList<Candidate>()
         val onsets = (marks.map { it.activeEndTs } + laptop.ranges.map { it.last })
@@ -275,6 +291,7 @@ class SleepInference(private val config: SleepConfig = SleepConfig()) {
                 score += laptop.overlapping(onset, wake) * ln(config.asleepLaptopPerHour / config.awakeLaptopPerHour)
                 score += durationPriorShape(sleepHours * 60, prior)
                 if (prior != null) score += onsetPriorShape(onset, night.offsetMinutes, prior)
+                if (said != null) score += goodNightShape(onset, said)
                 candidates += Candidate(onset, wake, onsetAnchored, wakeAnchored, score, strongIn + weakIn)
             }
         }
@@ -349,6 +366,21 @@ class SleepInference(private val config: SleepConfig = SleepConfig()) {
 
     private fun onsetPriorShape(onset: Long, offsetMinutes: Int, prior: PersonalPrior): Double =
         studentShape((minutesSinceNoon(onset, offsetMinutes) - prior.onsetMinutesSinceNoon) / prior.onsetSdMin)
+
+    private fun goodNightShape(onset: Long, said: Long): Double =
+        studentShape(minOf(abs(onset - said).toDouble() / LocalClock.MINUTE_MS, config.goodNightReachMin) / config.goodNightSdMin)
+
+    /**
+     * When the phone or the laptop was really put down after good night was said at [said]. The likelihood above counts a
+     * session once however long it runs, so without this an hour of scrolling after the tap would weigh no more than a
+     * glance and the tap would win against it. Use that begins past [SleepConfig.goodNightReachMin] is a waking in the night,
+     * also at the end of a chain of short looks.
+     */
+    private fun settled(said: Long, marks: List<Mark>, laptop: List<LongRange>): Long {
+        val use = marks.filter { it.evidence == Evidence.STRONG }.map { it.startTs..it.activeEndTs } + laptop
+        val reach = said + (config.goodNightReachMin * LocalClock.MINUTE_MS).toLong()
+        return use.sortedBy { it.first }.fold(said) { at, r -> if (r.last > at && r.first <= minOf(at + config.goodNightSettleMs, reach)) r.last else at }
+    }
 
     private fun studentShape(z: Double): Double {
         val nu = config.priorDegreesOfFreedom

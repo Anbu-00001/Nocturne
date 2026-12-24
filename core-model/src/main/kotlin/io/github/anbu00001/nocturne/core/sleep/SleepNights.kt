@@ -105,6 +105,8 @@ object SleepNights {
         dataToTs: Long = Long.MAX_VALUE,
         /** Laptop use across the history, sorted and disjoint (LaptopActivity.merged). */
         laptop: List<LongRange> = emptyList(),
+        /** When the user said good night, by the evening it was said on. */
+        goodNights: Map<LocalDate, Long> = emptyMap(),
     ): List<NightInput> =
         sessions.groupBy { nightOf(it.session.startTs, it.offsetMinutes) }
             .toSortedMap()
@@ -121,6 +123,7 @@ object SleepNights {
                     dataFromTs,
                     dataToTs,
                     laptop.filter { it.last >= from && it.first < to },
+                    goodNights[date],
                 )
             }
 
@@ -226,6 +229,10 @@ object SleepNights {
     /** When the user was on the phone, by the same rule the interruptions are counted by. */
     fun phoneUse(sessions: List<NightSession>, config: SleepConfig = SleepConfig()): List<LongRange> =
         marksOf(sessions, config).map { it.startTs..it.activeEndTs }
+
+    /** When each of [sessions], which are in time order, was last in use: a screen left to time out was not used to its end. */
+    fun activeEnds(sessions: List<NightSession>, config: SleepConfig = SleepConfig()): List<Long> =
+        sessions.mapIndexed { i, s -> activeEndOf(s, sessions.getOrNull(i + 1)?.startTs ?: Long.MAX_VALUE, config) }
 
     fun interruptionsBetween(sessions: List<NightSession>, fromTs: Long, toTs: Long, config: SleepConfig = SleepConfig()): Int =
         marksOf(sessions, config).count { it.startTs in fromTs until toTs && it.activeEndTs > fromTs }

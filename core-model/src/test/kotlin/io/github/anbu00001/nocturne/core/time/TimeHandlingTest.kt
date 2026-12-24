@@ -105,4 +105,27 @@ class TimeHandlingTest {
         assertFalse(w.contains(300))
         assertFalse(w.contains(0))
     }
+
+    @Test
+    fun `past noon a window that opened before it is the end of a long morning`() {
+        val sleepsLate = EveningWindow.fromSleepOnset(onsetMinute = 6 * 60, wakeMinute = 14 * 60)
+        assertFalse(sleepsLate.openSinceMorning(11 * 60 + 59))
+        assertTrue(sleepsLate.openSinceMorning(12 * 60))
+        assertTrue(sleepsLate.openSinceMorning(13 * 60 + 59))
+        assertFalse(sleepsLate.openSinceMorning(14 * 60), "it has closed")
+        assertFalse(sleepsLate.openSinceMorning(4 * 60))
+        for (minute in 0 until 24 * 60) assertFalse(EveningWindow.PROVISIONAL.openSinceMorning(minute))
+        val opensAfterNoon = EveningWindow(13 * 60, 1 * 60)
+        assertTrue(opensAfterNoon.contains(14 * 60) && !opensAfterNoon.openSinceMorning(14 * 60))
+    }
+
+    @Test
+    fun `a window closes at the next local time of its end, to the minute`() {
+        val ist = 330
+        fun local(iso: String) = LocalDateTime.parse(iso).toInstant(ZoneOffset.ofTotalSeconds(ist * 60)).toEpochMilli()
+        val w = EveningWindow.PROVISIONAL
+        assertEquals(local("2026-09-15T07:00:00"), w.closesAt(local("2026-09-14T22:10:35"), ist))
+        assertEquals(local("2026-09-15T07:00:00"), w.closesAt(local("2026-09-15T06:59:59"), ist))
+        assertEquals(local("2026-09-15T07:00:00"), w.closesAt(local("2026-09-15T00:00:00"), ist))
+    }
 }

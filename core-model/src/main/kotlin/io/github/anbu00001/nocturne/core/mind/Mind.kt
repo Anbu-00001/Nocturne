@@ -35,6 +35,13 @@ data class CheckIn(val pleasant: Int, val energy: Int, val tension: Int? = null)
         fun dayOf(ts: Long, offsetMinutes: Int): LocalDate =
             LocalDate.ofEpochDay(Math.floorDiv(LocalClock.localMillis(ts, offsetMinutes) - DAY_START_HOUR * LocalClock.HOUR_MS, LocalClock.DAY_MS))
 
+        /**
+         * The day a question asked at [ts] is about. As long as the evening lasts that is the day it ends, also past
+         * [DAY_START_HOUR]: someone still up at half past four is asked about the day behind them and not one just begun.
+         */
+        fun dayAsked(ts: Long, offsetMinutes: Int, evening: Boolean): LocalDate =
+            if (evening) LocalClock.nightOf(ts, offsetMinutes) else dayOf(ts, offsetMinutes)
+
         fun dayStartUtc(day: LocalDate, offsetMinutes: Int): Long =
             day.toEpochDay() * LocalClock.DAY_MS + DAY_START_HOUR * LocalClock.HOUR_MS - offsetMinutes * LocalClock.MINUTE_MS
     }

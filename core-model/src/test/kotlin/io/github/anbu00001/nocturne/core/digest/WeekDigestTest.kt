@@ -89,6 +89,16 @@ class WeekDigestTest {
     }
 
     @Test
+    fun `a night whose evening nobody recorded stands on neither side of the split`() {
+        val recorded = (0..5).map { night(it, 810.0, 6.0, mapOf("a" to 30.0)) } + (6..10).map { night(it, 700.0, 8.0) }
+        val restored = (11..30).map { night(it, 300.0, 11.0).copy(lateAppMinutes = null) }
+        val digest = WeekDigest.of(recorded + restored, end)
+        assertEquals(WeekDigest.of(recorded, end).lateApps, digest.lateApps)
+        assertEquals(5, digest.lateApps.single().withoutNights)
+        assertEquals(24, digest.baseline!!.nights, "it counts as a night all the same")
+    }
+
+    @Test
     fun `the two apps with the most late minutes are shown, by minutes and not by how far apart their nights are`() {
         // "browser" has the most minutes and no gap at all, "game" a gap of two hours, "mail" the widest gap and the fewest minutes.
         val nights = (0..11).map { i ->

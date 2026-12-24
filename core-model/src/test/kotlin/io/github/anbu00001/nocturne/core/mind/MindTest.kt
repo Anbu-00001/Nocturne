@@ -33,6 +33,19 @@ class MindTest {
     }
 
     @Test
+    fun `an evening that runs past four still asks about the day it ends`() {
+        val ist = 330
+        val halfPastFour = LocalDate.parse("2026-11-11").toEpochDay() * 86_400_000L + 4 * 3_600_000L + 30 * 60_000L - ist * 60_000L
+        assertEquals(LocalDate.parse("2026-11-11"), CheckIn.dayAsked(halfPastFour, ist, evening = false))
+        assertEquals(LocalDate.parse("2026-11-10"), CheckIn.dayAsked(halfPastFour, ist, evening = true))
+        val evening = halfPastFour + 17 * 3_600_000L
+        for (open in listOf(true, false)) {
+            assertEquals(LocalDate.parse("2026-11-11"), CheckIn.dayAsked(evening, ist, open))
+            assertEquals(LocalDate.parse("2026-11-10"), CheckIn.dayAsked(halfPastFour - 4 * 3_600_000L, ist, open))
+        }
+    }
+
+    @Test
     fun `onset jumps compare only nights that follow each other`() {
         val onsets = (0..8).associate { d0.plusDays(it.toLong()) to if (it % 2 == 0) 700.0 else 850.0 } + (d0.plusDays(20) to 100.0)
         val jumps = assertNotNull(OnsetJumps.of(onsets))

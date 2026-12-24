@@ -22,7 +22,8 @@ enum class ReflectionSource {
 
     /**
      * The daily check-in (core.mind.CheckIn), kept in the same table so it needed no schema change: the column holds the
-     * name as text. Such a row is not about a phone-down gap and the gap rules never see it (ReflectionDao.since).
+     * name as text. Such a row is not about a phone-down gap and the gap rules never see it (ReflectionDao.since). One
+     * without a rating is no check-in but a good night (data.GoodNights).
      */
     MOOD,
 }

@@ -6,14 +6,15 @@ import kotlin.math.sqrt
 /**
  * One night as the digest sees it. [onsetMinute] is minutes after noon on the night's own date, the scale the timing
  * metrics use, so 23:50 and 00:10 are 20 minutes apart. [lateAppMinutes] is each app's foreground minutes in the
- * [WeekDigest.Config.lateHours] before sleep onset; empty when the night has no onset.
+ * [WeekDigest.Config.lateHours] before sleep onset; empty when the night has no onset, and null when nothing recorded the
+ * phone in those hours, which is not the same as no app being open.
  */
 data class DigestNight(
     val date: LocalDate,
     val onsetMinute: Double?,
     val sleepMinutes: Double?,
     val noSleep: Boolean = false,
-    val lateAppMinutes: Map<String, Double> = emptyMap(),
+    val lateAppMinutes: Map<String, Double>? = emptyMap(),
 ) {
     val timed: Boolean get() = onsetMinute != null && sleepMinutes != null
 }
@@ -48,7 +49,7 @@ data class LateAppSplit(
 
 /**
  * The last seven nights beside the four weeks before them, for one glance (a home-screen widget) and for the top of
- * Details. Every figure is the person's own history; nothing is compared with a norm, because the published reference
+ * Patterns. Every figure is the person's own history; nothing is compared with a norm, because the published reference
  * bands come from cohorts unlike one adult with a moving schedule.
  *
  * Why a week: Gouveia et al. (UbiComp 2015) found that most looks at a tracker last about five seconds and that text which
@@ -122,13 +123,13 @@ data class WeekDigest(
 
         /** The apps with the most late minutes over the span, for which both kinds of night are common enough to compare. */
         private fun lateApps(nights: List<DigestNight>, ignored: Set<String>, config: Config): List<LateAppSplit> {
-            val timed = nights.filter { it.timed }
+            val timed = nights.mapNotNull { night -> night.lateAppMinutes?.takeIf { night.timed }?.let { night to it } }
             val totals = HashMap<String, Double>()
-            for (night in timed) for ((app, minutes) in night.lateAppMinutes) if (app !in ignored) totals.merge(app, minutes, Double::plus)
+            for ((_, late) in timed) for ((app, minutes) in late) if (app !in ignored) totals.merge(app, minutes, Double::plus)
             // Most minutes first; the name breaks a tie so the same history always gives the same sentence.
             val splits = ArrayList<LateAppSplit>()
             for (app in totals.entries.sortedWith(compareByDescending<Map.Entry<String, Double>> { it.value }.thenBy { it.key }).map { it.key }) {
-                val (with, without) = timed.partition { (it.lateAppMinutes[app] ?: 0.0) >= config.lateAppMinutes }
+                val (with, without) = timed.partition { (_, late) -> (late[app] ?: 0.0) >= config.lateAppMinutes }.let { (a, b) -> a.map { it.first } to b.map { it.first } }
                 if (with.size < config.minSplitNights) continue
                 if (without.size < config.minSplitNights) continue
                 splits += LateAppSplit(
