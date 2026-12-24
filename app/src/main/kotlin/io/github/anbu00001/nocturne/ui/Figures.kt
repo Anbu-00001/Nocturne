@@ -1,13 +1,5 @@
 package io.github.anbu00001.nocturne.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,27 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
-import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
-import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
-import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
-import com.patrykandpatrick.vico.compose.cartesian.data.CartesianValueFormatter
-import com.patrykandpatrick.vico.compose.cartesian.data.columnModel
-import com.patrykandpatrick.vico.compose.cartesian.layer.ColumnCartesianLayer
-import com.patrykandpatrick.vico.compose.cartesian.layer.rememberColumnCartesianLayer
-import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
-import com.patrykandpatrick.vico.compose.common.Fill
-import com.patrykandpatrick.vico.compose.common.component.rememberLineComponent
-import com.patrykandpatrick.vico.compose.common.component.rememberTextComponent
-import com.patrykandpatrick.vico.compose.common.data.ExtraStore
 import io.github.anbu00001.nocturne.NocturneApp
 import io.github.anbu00001.nocturne.core.detect.SentinelResult
 import io.github.anbu00001.nocturne.core.metrics.MetricKey
@@ -44,79 +16,37 @@ import io.github.anbu00001.nocturne.core.metrics.ProxyCheck
 import io.github.anbu00001.nocturne.core.metrics.WithheldReason
 import io.github.anbu00001.nocturne.core.time.LocalClock
 import io.github.anbu00001.nocturne.data.NightEntity
-import io.github.anbu00001.nocturne.data.NightTotals
 import io.github.anbu00001.nocturne.data.Sentinels
 import io.github.anbu00001.nocturne.data.WindowMetricEntity
 import io.github.anbu00001.nocturne.tone.Tone
-import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 /** The regularity windows ending on the latest night that has a verdict. */
 data class Regularity(val endDate: String, val rows: List<WindowMetricEntity>)
 
-/** Behind Month: every figure the app works out (spec §8), each with its limits one tap away. */
-class DetailsViewModel(app: NocturneApp) : ViewModel() {
-    /** Null until the first read, so "no nights yet" is not flashed while loading. */
-    val nights: StateFlow<List<NightTotals>?> = app.database.sessions().observeNightTotals()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun regularity(app: NocturneApp): Flow<Regularity?> = app.database.sleep().observeNights()
+    .map { nights -> nights.lastOrNull { it.noSleep || it.estimatedSleepOnset != null }?.dateOfNight }
+    .distinctUntilChanged()
+    .flatMapLatest { date -> if (date == null) flowOf(null) else app.database.metrics().observeWindows(date).map { Regularity(date, it) } }
 
-    val sleep: StateFlow<List<NightEntity>> = app.database.sleep().observeNights()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val regularity: StateFlow<Regularity?> = app.database.sleep().observeNights()
-        .map { nights -> nights.lastOrNull { it.noSleep || it.estimatedSleepOnset != null }?.dateOfNight }
-        .distinctUntilChanged()
-        .flatMapLatest { date -> if (date == null) flowOf(null) else app.database.metrics().observeWindows(date).map { Regularity(date, it) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    // Vico: the producer a chart uses must not be replaced, so it lives as long as the screen's view model.
-    val glancesProducer = CartesianChartModelProducer()
-    val eveningProducer = CartesianChartModelProducer()
-}
-
+/** Everything the app works out that no picture shows, in words and each with its limits one tap away: the end of Patterns. */
 @Composable
-fun DetailsScreen(app: NocturneApp) {
-    val vm = viewModel { DetailsViewModel(app) }
-    val loaded by vm.nights.collectAsStateWithLifecycle()
-    val sleep by vm.sleep.collectAsStateWithLifecycle()
-    val regularity by vm.regularity.collectAsStateWithLifecycle()
-    val nights = loaded ?: return
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (nights.isEmpty()) {
-            Text(Tone.Patterns.EMPTY, color = muted)
-        } else {
-            Text(
-                Tone.Patterns.range(nights.size, shortDate(nights.first().nightDate), shortDate(nights.last().nightDate)),
-                color = muted,
-            )
-            WeekSection(app, sleep)
-            MusicSection(app, sleep)
-            RhythmSection(app, sleep)
-            RegularitySection(regularity)
-            ShiftsSection(app, sleep)
-            GapsSection(app)
-            NightColumnChart(Tone.Patterns.GLANCES_PER_NIGHT, vm.glancesProducer, nights) { it.glances }
-            NightColumnChart(Tone.Patterns.EVENING_MINUTES, vm.eveningProducer, nights) { it.eveningScreenMs / 60_000 }
-        }
-    }
+fun Figures(app: NocturneApp) {
+    val nights by remember { app.database.sleep().observeNights() }.collectAsStateWithLifecycle(null)
+    val windows by remember { regularity(app) }.collectAsStateWithLifecycle(null)
+    val loaded = nights ?: return
+    RhythmSection(app, loaded)
+    RegularitySection(windows)
+    ShiftsSection(app, loaded)
 }
 
 /** Analytics Tier 2 in words: re-read whenever the nights change, which is when a recompute has written new values. */
@@ -213,50 +143,6 @@ private fun metricLine(key: MetricKey, row: WindowMetricEntity): String {
         MetricKey.IV_SLEEP -> Tone.Patterns.fragmentationFromSleep("%.2f".format(value))
         MetricKey.L5_ASLEEP -> Tone.Patterns.quietestAsleep("%.0f%%".format(100 * value))
     }
-}
-
-private val NightLabelsKey = ExtraStore.Key<List<String>>()
-
-private val NightLabelFormatter = CartesianValueFormatter { context, x, _ ->
-    context.model.extraStore[NightLabelsKey].getOrElse(x.toInt()) { "" }
-}
-
-@Composable
-private fun NightColumnChart(
-    title: String,
-    producer: CartesianChartModelProducer,
-    nights: List<NightTotals>,
-    value: (NightTotals) -> Number,
-) {
-    LaunchedEffect(nights) {
-        producer.runTransaction {
-            columnModel { series(nights.map(value)) }
-            extras { it[NightLabelsKey] = nights.map { night -> shortDate(night.nightDate) } }
-        }
-    }
-    val colors = MaterialTheme.colorScheme
-    val label = rememberTextComponent(style = TextStyle(color = colors.onSurfaceVariant, fontSize = 11.sp))
-    val axisLine = rememberLineComponent(Fill(colors.outlineVariant), 1.dp)
-
-    SectionTitle(title)
-    CartesianChartHost(
-        chart = rememberCartesianChart(
-            rememberColumnCartesianLayer(
-                ColumnCartesianLayer.ColumnProvider.series(rememberLineComponent(Fill(colors.primary), 8.dp)),
-            ),
-            startAxis = VerticalAxis.rememberStart(line = axisLine, label = label, guideline = axisLine),
-            bottomAxis = HorizontalAxis.rememberBottom(
-                line = axisLine,
-                label = label,
-                valueFormatter = NightLabelFormatter,
-                guideline = null,
-            ),
-        ),
-        modelProducer = producer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(220.dp),
-    )
 }
 
 private fun shortDate(isoDate: String): String = shortDate(LocalDate.parse(isoDate))

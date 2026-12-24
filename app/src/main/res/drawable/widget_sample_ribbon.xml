@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The widget picker's sample night, 23:10 to 06:30 on the 18:00 to 12:00 ribbon. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="180dp" android:height="14dp" android:viewportWidth="180" android:viewportHeight="14">
-    <path android:fillColor="#1A1F2C" android:pathData="M7,0h166a7,7 0 0 1 0,14h-166a7,7 0 0 1 0,-14z" />
-    <path android:fillColor="#B9B2E8" android:pathData="M59,0h59a7,7 0 0 1 0,14h-59a7,7 0 0 1 0,-14z" />
-</vector>

@@ -36,10 +36,10 @@
     <application
         android:name=".NocturneApp"
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:label="Nocturne"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:theme="@style/Nocturne"
         tools:ignore="HardcodedText">
         <activity
             android:name=".MainActivity"
@@ -54,18 +54,52 @@
             android:name=".focus.FocusAlarmReceiver"
             android:exported="false" />
 
-        <!-- The home-screen widget. Exported because the launcher's widget host sends APPWIDGET_UPDATE; it acts on nothing
-             else. Its taps go to WidgetTapReceiver, which is not exported. -->
+        <!-- The home-screen widgets. Exported because the launcher's widget host sends APPWIDGET_UPDATE; they act on nothing
+             else. Their taps go to WidgetTapReceiver, which is not exported. NocturneWidget keeps its name: a widget already
+             placed belongs to that class. -->
         <receiver
             android:name=".widget.NocturneWidget"
             android:exported="true"
-            android:label="Nocturne">
+            android:label="@string/widget_night">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_info" />
+                android:resource="@xml/widget_night" />
+        </receiver>
+        <receiver
+            android:name=".widget.DayWidget"
+            android:exported="true"
+            android:label="@string/widget_day">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_day" />
+        </receiver>
+        <receiver
+            android:name=".widget.MonthWidget"
+            android:exported="true"
+            android:label="@string/widget_month">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_month" />
+        </receiver>
+        <receiver
+            android:name=".widget.MoonWidget"
+            android:exported="true"
+            android:label="@string/widget_moon">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_moon" />
         </receiver>
         <receiver
             android:name=".widget.WidgetTapReceiver"

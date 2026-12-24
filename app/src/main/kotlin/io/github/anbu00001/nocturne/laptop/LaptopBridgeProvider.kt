@@ -17,7 +17,7 @@ import io.github.anbu00001.nocturne.data.LaptopImport
 import io.github.anbu00001.nocturne.data.RestoredNights
 import io.github.anbu00001.nocturne.sync.LanSyncScheduler
 import io.github.anbu00001.nocturne.sync.PairLog
-import io.github.anbu00001.nocturne.widget.NocturneWidget
+import io.github.anbu00001.nocturne.widget.Widgets
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
@@ -126,6 +126,7 @@ class LaptopBridgeProvider : ContentProvider() {
             val file = LaptopFileFormat.parse(text.lineSequence())
             var result: LaptopImport.Result? = null
             val nights = app.harvester.updateNights { LaptopImport(app.database).import(file).also { result = it }.changedFromTs }
+            Widgets.update(app)
             ImportStatus.succeeded(sequence, checkNotNull(result), nights)
         } catch (e: Exception) {
             Log.w(TAG, "laptop import failed", e)
@@ -140,7 +141,7 @@ class LaptopBridgeProvider : ContentProvider() {
             val text = ParcelFileDescriptor.AutoCloseInputStream(source).use { it.readCapped(MAX_BYTES) }.toString(Charsets.UTF_8)
             val nights = RestoredNights.parse(text.lineSequence())
             app.harvester.restoreNights(nights)
-            NocturneWidget.refresh(app)
+            Widgets.update(app)
             ImportStatus(sequence, ImportStatus.OK, System.currentTimeMillis(), added = nights.size, nights = nights.size)
         } catch (e: Exception) {
             Log.w(TAG, "restoring nights failed", e)

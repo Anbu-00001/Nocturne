@@ -13,6 +13,7 @@ import io.github.anbu00001.nocturne.core.sync.SyncClient
 import io.github.anbu00001.nocturne.core.sync.SyncResult
 import io.github.anbu00001.nocturne.data.LaptopExport
 import io.github.anbu00001.nocturne.data.LaptopImport
+import io.github.anbu00001.nocturne.widget.Widgets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -82,6 +83,7 @@ class LanSync(
         }
         var result: LaptopImport.Result? = null
         val nights = app.harvester.updateNights { LaptopImport(app.database).import(file).also { result = it }.changedFromTs }
+        Widgets.update(app)
         store.remember(reply.address)
         store.record(startedAt, SyncResult.OK, spans = checkNotNull(result).spans, nights = nights)
     }

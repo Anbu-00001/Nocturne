@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "io.github.anbu00001.nocturne"
-    // Compose BOM 2026.09, current AndroidX and Vico 3.3 require compiling against API 37.
+    // Compose BOM 2026.09 and current AndroidX require compiling against API 37.
     compileSdk = 37
     compileSdkMinor = 2
 
@@ -26,7 +26,7 @@ android {
         compose = true
     }
 
-    // Widgets and screens are drawn in unit tests (NocturneWidgetTest, ScreensTest), which need the app's resources.
+    // Widgets and screens are drawn in unit tests (WidgetsTest, ScreensTest), which need the app's resources.
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -53,7 +53,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.core.ktx)
-    implementation(libs.vico.compose.m3)
 
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)

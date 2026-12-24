@@ -5,8 +5,8 @@ import io.github.anbu00001.nocturne.core.metrics.MetricKey
 import io.github.anbu00001.nocturne.core.reflect.GapLabel
 
 /**
- * Nocturne's longer wording: Details, Advanced, onboarding, notifications and what a screen reader says. The screens
- * themselves speak only through [Brief]. Both are in this module so the wording can be audited as a unit (spec §1.2,
+ * Nocturne's longer wording: what stands behind an info tap, every figure in words, Advanced, onboarding, notifications and
+ * what a screen reader says. The screens themselves speak only through [Brief]. Both are in this module so the wording can be audited as a unit (spec §1.2,
  * correction 1).
  *
  * The data is merciless; the copy is not. Numbers describe the behaviour and never the person:
@@ -26,12 +26,22 @@ object Tone {
         }
     }
 
+    /** The same said aloud: "7 hours 20 minutes". */
+    fun spokenDuration(ms: Long): String {
+        val minutes = ms / 60_000
+        fun count(value: Long, unit: String) = if (value == 1L) "1 $unit" else "$value ${unit}s"
+        return listOfNotNull(
+            count(minutes / 60, "hour").takeIf { minutes >= 60 },
+            count(minutes % 60, "minute").takeIf { minutes % 60 > 0 || minutes < 60 },
+        ).joinToString(" ")
+    }
+
     fun kindLabel(kind: SessionKind): String = when (kind) {
-        SessionKind.GLANCE_NO_UNLOCK -> "Lock-screen look"
-        SessionKind.GLANCE_UNLOCKED -> "Quick look"
+        SessionKind.GLANCE_NO_UNLOCK -> "Lock screen check"
+        SessionKind.GLANCE_UNLOCKED -> "Quick check"
         SessionKind.LOCKED_EXTENDED -> "Screen on, locked"
-        SessionKind.SHORT -> "Short session"
-        SessionKind.EXTENDED -> "Extended session"
+        SessionKind.SHORT -> "Short use"
+        SessionKind.EXTENDED -> "Long use"
     }
 
     /** "22:05 to 09:00" */
@@ -41,6 +51,17 @@ object Tone {
         fun about(section: String) = "About $section"
         const val CLOSE = "Close"
     }
+
+    /** What a press does, for a screen reader that says "Double tap to" before it. */
+    object Press {
+        const val NIGHT = "open the whole night"
+        const val PATTERNS = "open Patterns"
+        const val CHOOSE = "choose this one"
+        fun about(section: String) = "read about $section"
+    }
+
+    /** Whether what a row holds is on the page. */
+    fun opened(open: Boolean) = if (open) "open" else "closed"
 
     /** Spec §7: one question, four taps, no text field unless asked for. */
     object Reflect {
@@ -73,10 +94,8 @@ object Tone {
         const val FOCUS_RUNNING = "Focus"
         const val BREAK_RUNNING = "Break"
         fun endsAt(clock: String) = "Ends at $clock"
-        const val NOT_EXEMPT =
-            "Battery saver is on for Nocturne, so the end of a block may be signalled late."
-        const val INEXACT =
-            "Exact alarms are off for Nocturne, so the end of a block may come a few minutes late."
+        const val NOT_EXEMPT = "Battery limits may make the timer late."
+        const val INEXACT = "Exact alarms are off, so the timer may be a few minutes late."
 
         fun unlocks(count: Int) = if (count == 1) "1 unlock" else "$count unlocks"
         fun week(blocks: Int, unlocks: Int) =
@@ -102,6 +121,17 @@ object Tone {
         const val MODELLED_NOTE =
             "Light and melatonin figures are modelled from viewing distance, screen content and the room, not measured. " +
                 "Sensitivity to evening light differs several-fold between people."
+
+        /** Behind the evening's lamp. The 10 lux are melanopic, at the eyes (Brown et al., PLOS Biology 2022). */
+        const val NOW_NOTE =
+            "It is worked out from this screen's brightness and, while the light sensor is on, from the room. " +
+                "The gap in the scale stands at 10 lux: the advice for the hours before bed is to stay under it, counted by its effect on the body clock (Brown et al., PLOS Biology 2022). " +
+                "It is a model with a wide range, and sensitivity to evening light differs several-fold between people."
+
+        /** The lamp's picture in a sentence. */
+        fun now(name: String, lux: String, room: Boolean) = "$name. " + if (room) "$lux lux at your eyes now, modelled." else "$lux lux from this screen now, modelled. Room light is not measured."
+        fun upTo(lux: String) = "Up to $lux"
+        fun between(low: String, high: String) = "$low to $high"
 
         const val SECTION = "Light"
         fun sampler(running: Boolean) = if (running) "Light sensor: running" else "Light sensor: not running"
@@ -133,8 +163,8 @@ object Tone {
         const val TITLE = "Before anything is recorded"
         const val STEP_USAGE = "Usage access"
         const val USAGE_ACCESS_BODY =
-            "Nocturne copies the screen, unlock and app events Android already logs. " +
-                "They stay on this phone and, if you pair one, your own laptop on home Wi-Fi."
+            "Nocturne reads Android's list of screen and app times, never what is on the screen. " +
+                "It stays on your phone, and on your laptop if you pair one."
         const val USAGE_ACCESS_BUTTON = "Open usage access settings"
         const val USAGE_ACCESS_GRANTED = "Usage access granted."
         const val STEP_BATTERY = "Background running"
@@ -142,66 +172,45 @@ object Tone {
             "Nocturne wakes for a moment every 15 minutes. If it is stopped for more than about 10 days, " +
                 "the oldest of those days are lost."
         const val BATTERY_BUTTON = "Allow background running"
-        const val BATTERY_GRANTED = "Battery saver is off for Nocturne."
+        const val BATTERY_GRANTED = "Nocturne can run in the background."
         const val VENDOR_TITLE = "ColorOS settings"
         val VENDOR_STEPS = listOf(
             "App info for Nocturne, Battery usage: allow background activity and auto launch.",
             "Recent apps: open the menu on Nocturne's card and lock it.",
         )
-        const val VENDOR_LINK_LABEL = "Steps for other phones at dontkillmyapp.com"
+        const val VENDOR_LINK_LABEL = "Oppo steps at dontkillmyapp.com"
         const val VENDOR_LINK = "https://dontkillmyapp.com/oppo"
         const val OPEN_APP_INFO = "Open app info"
         const val STEP_WIDGET = "Widget"
         const val WIDGET_BODY = "Shows last night on your home screen. One tap says whether it is right."
         const val CONTINUE = "Continue"
+        const val CONTINUE_NEEDS = "Allow usage access first."
     }
 
     object LastNight {
         fun nightTitle(date: String) = "Night of $date"
         const val EMPTY = "Nothing recorded for this night."
-        const val RESTORED = "Restored from your laptop. Only the times were kept for this night."
-        const val SCREEN = "Screen"
-        fun glances(counted: Int, withoutUnlock: Int) = "$counted quick looks, $withoutUnlock without unlocking"
+        const val RESTORED = "Restored from your laptop: times only."
+        fun glances(counted: Int, withoutUnlock: Int) = "$counted quick checks, $withoutUnlock without unlocking"
         fun screenTime(duration: String, window: String) = "$duration with the screen on, $window"
-        fun sessions(count: Int) = "$count screen sessions"
-
-        // An alarm set for the night (core.sleep.BedtimeAlarm): beside the estimate from screen inactivity, never moving it.
-        fun alarmSet(clock: String, ring: String, lead: String) = "Clock opened at $clock; its first alarm rang at $ring, $lead later."
-        const val ALARM_WITH = "The screen went quiet within half an hour of that."
-        fun alarmAfter(wait: String) = "The screen went quiet $wait after that."
-        fun alarmBefore(gap: String) = "The screen had gone quiet $gap before that."
-        fun glanceMedian(median: String, nights: Int) = "Usual over the last $nights nights: $median"
-        const val MEDIAN_PENDING = "The usual count appears after 7 nights."
         const val WINDOW_PROVISIONAL =
             "The 21:00 to 07:00 window is a placeholder until 7 nights have a confident sleep estimate."
         fun windowPersonal(nights: Int) =
             "The evening window runs from 3 h before you usually fall asleep until you usually wake, from $nights nights."
-        const val LEGEND =
-            "Bars are screen sessions and ticks above them are quick looks. The shaded band is the evening window, " +
-                "the line under the bars is sleep, and the line below it is time at a laptop."
-
-        fun sessionLine(time: String, kind: String, duration: String, app: String?, trigger: String?) = buildString {
-            append("$time  $kind, $duration")
-            if (app != null) append(", mostly $app")
-            if (trigger != null) append(", woken by $trigger")
-        }
+        fun wokenBy(trigger: String) = "woken by $trigger"
     }
 
     object Sleep {
         fun reported(onset: String, wake: String) = "Asleep $onset to $wake, as you entered it"
+        fun spoken(length: String, onset: String, wake: String, theirs: Boolean) =
+            if (theirs) "$length, asleep $onset to $wake, as you said" else "$length, asleep about $onset to $wake, estimated"
         const val BASIS = "Estimated from when the phone went quiet."
         const val CONFIDENCE_LOW = "low"
         const val CONFIDENCE_MEDIUM = "medium"
         const val CONFIDENCE_HIGH = "high"
-        fun interruptions(count: Int) = when (count) {
-            0 -> "The phone was not used in between."
-            1 -> "The phone was used once in between."
-            else -> "The phone was used $count times in between."
-        }
         const val NONE = "No sleep estimate for this night yet. One appears after 06:00 the next morning."
         const val ONSET_TITLE = "Fell asleep around"
         const val WAKE_TITLE = "Woke around"
-        const val NEXT = "Next"
         const val NO_SLEEP_REPORTED = "No sleep this night, as you entered it"
         const val NO_SLEEP_FOUND = "No sleep found this night"
         const val NO_SLEEP_BASIS = "The quiet stretches look more like time away from the phone than sleep."
@@ -216,8 +225,6 @@ object Tone {
      * each beside the person's own earlier figure and never beside a norm.
      */
     object Week {
-        const val SECTION = "This week"
-        const val PENDING = "Appears once four of the last seven nights have times."
         fun onset(nights: Int, onset: String) = "Fell asleep around $onset ($nights nights)."
         fun onsetBeside(nights: Int, onset: String, before: String) =
             "Fell asleep around $onset ($nights nights); $before in the four weeks before."
@@ -240,9 +247,8 @@ object Tone {
             "$app late ($withNights nights): asleep around $withOnset for $withSleep. " +
                 "Without ($withoutNights): $withoutOnset, $withoutSleep."
         const val LATE_APP_NOTE =
-            "Late means open for 10 minutes or more in the 3 h before sleep. These are the two apps with the most minutes then over the last five weeks, whatever they show, counted from estimates. " +
+            "Late means open for 10 minutes or more in the 3 h before sleep. These are the two apps open longest then, over the last five weeks. " +
                 "A difference does not say which leads to which: a late night leaves more room for an app as surely as an app can keep someone up."
-
     }
 
     /**
@@ -253,12 +259,10 @@ object Tone {
      * measured here.
      */
     object Music {
-        const val SECTION = "Music"
         fun days(days: Int, of: Int, total: String, screenOff: String) =
             "Music on $days of the last $of days: up to $total, $screenOff of it with no screen in use."
         fun daysNone(of: Int) = "No music recorded in the last $of days."
         fun daysBefore(days: Int, of: Int, total: String) = "The $of days before: $days days, up to $total."
-        const val BEFORE_SLEEP = "Beside sleep"
         fun evening(minutes: Int, lastHour: Int, screenOff: Int) =
             "Evening music: up to $minutes min, $lastHour in the last hour, $screenOff with no screen in use."
         const val EVENING_NONE = "No music recorded this evening."
@@ -274,10 +278,9 @@ object Tone {
         const val NONE_RECORDED =
             "No music has been recorded yet. On the phone it is read from Spotify's player; on the laptop, from the player while the laptop's watcher runs."
         const val NOTE =
-            "Phone minutes are the time Spotify's player ran, ended where the screen then stayed off for 90 minutes or more; a stop can still be late. " +
-                "These are your own nights, not a trial: evenings with music differ from the others in ways nothing here measures, " +
-                "so a difference is not an effect. In trials, people with insomnia who listened to music rated their sleep a little better; " +
-                "the time they took to fall asleep did not clearly change."
+            "Phone minutes are the time Spotify's player ran; a stop can be late. " +
+                "These are your own nights and not a trial, so a difference is not an effect. " +
+                "In trials, people with insomnia who listened to music rated their sleep a little better and did not clearly fall asleep sooner (Jespersen et al., Cochrane 2022)."
     }
 
     /**
@@ -287,23 +290,23 @@ object Tone {
      * between the check-in and behaviour say "went with", give an interval, and stay hidden until there are 28 days.
      */
     object Mind {
-        const val TENSION_TITLE = "Tension, calm to tense"
-        fun today(pleasant: Int, energy: Int, tension: Int?) =
-            if (tension == null) "Today: pleasant $pleasant of 5, energy $energy of 5" else "Today: pleasant $pleasant of 5, energy $energy of 5, tension $tension of 5"
+        fun tension(value: Int) = "Tension $value of 5"
+        fun pleasant(value: Int) = "Pleasant $value of 5"
+        fun energy(value: Int) = "Energy $value of 5"
+        fun today(pleasant: Int, energy: Int, tension: Int?) = "Today: ${day(pleasant, energy, tension)}"
+        fun day(pleasant: Int, energy: Int, tension: Int?) =
+            if (tension == null) "pleasant $pleasant of 5, energy $energy of 5" else "pleasant $pleasant of 5, energy $energy of 5, tension $tension of 5"
 
         // The evening notification (asked for by the owner, 10 Nov 2026): silent, once a day from 20:00, gone once answered.
         const val NOTIFY_CHANNEL = "Evening check-in"
         const val NOTIFY_CHANNEL_DESCRIPTION = "Once a day around 20:00, without sound, until today has an answer."
-        const val NOTIFY_TEXT = "Tap a square"
-        const val NOTIFY_TENSION = "Saved. Calm 1 to tense 5?"
-        const val NOTIFY_SKIP = "Skip"
 
         const val SECTION = "Rhythm"
         fun jumps(pairs: Int, median: String, big: Int) =
             "Falling asleep moved by $median from one night to the next, usually; by over 2 h on $big of $pairs nights (five weeks)."
         fun jetlag(duration: String) = "Weekend shift: $duration between free and work nights (28 nights)."
         const val JETLAG_RESEARCH =
-            "Weekend shift is called social jetlag in research, and is measured at the middle of sleep. In one cross-sectional study of 145 adults, 2 h or more of it " +
+            "Weekend shift is called social jetlag in research. In one study of 145 adults, 2 h or more of it " +
                 "has been linked with higher cortisol than 1 h or less (Rutters et al., J Biol Rhythms 2014). " +
                 "That compares groups of people; it is not a reading of yours."
         fun alarmsEarly(mornings: Int, nights: Int, alarms: String, span: String) =
@@ -313,11 +316,10 @@ object Tone {
         fun musicWhen(morning: String, afternoon: String, evening: String) =
             "Music in five weeks: $morning before noon, $afternoon in the afternoon, $evening from 18:00."
         const val MUSIC_RESEARCH =
-            "On music: in lab studies, music people enjoy " +
-                "has been shown to release dopamine at its peak moments (Salimpoor et al., Nat Neurosci 2011; Ferreri et al., PNAS 2019), " +
-                "and across 104 trials listening to music lowered stress measures a little to moderately, " +
-                "about d = 0.35 for hormone measures, mostly cortisol (de Witte et al., Health Psychol Rev 2020). " +
-                "Those are findings about music and about groups of people, many of them patients; they say nothing about any amount of listening here."
+            "In lab studies, music people enjoy " +
+                "has been shown to release dopamine at its peak moments (Salimpoor et al., Nat Neurosci 2011; Ferreri et al., PNAS 2019). " +
+                "Across 104 trials, listening to music lowered stress measures a little to moderately (de Witte et al., Health Psychol Rev 2020). " +
+                "Those are findings about groups of people; they say nothing about any amount of listening here."
         fun pickups(week: String, before: String) = "Unlocks a day: usually $week; $before in the four weeks before."
         const val PICKUPS_NOTE = "Unlocks are only counted; nothing more is read into them."
 
@@ -347,12 +349,38 @@ object Tone {
         fun estimated(onset: String, wake: String, confidence: String) = "Asleep about $onset to $wake ($confidence confidence)"
     }
 
+    object Month {
+        /** The middle half of the nights, so half is the word and not most. */
+        fun half(nights: Int, length: String, asleepFrom: String, asleepTo: String, awakeFrom: String, awakeTo: String) =
+            "Usually $length. Half of your last $nights nights began between $asleepFrom and $asleepTo, and half ended between $awakeFrom and $awakeTo"
+        const val TODAY = "today"
+    }
+
+    /** Behind the info tap of each picture in Patterns, and what a screen reader says for it; then every figure in words. */
     object Patterns {
-        const val GLANCES_PER_NIGHT = "Quick looks per night"
-        const val EVENING_MINUTES = "Evening screen minutes"
-        const val EMPTY =
-            "Fills in as nights are recorded, starting with the 10 days or so Android already holds."
-        fun range(nights: Int, first: String, last: String) = "$nights nights, $first to $last"
+        const val USUAL = "Your usual hours"
+        const val USUAL_NOTE =
+            "How often you were asleep at each quarter of an hour, over your last 28 nights with times. Slide along it to read any hour. " +
+                "It describes those nights and is not a target."
+        fun usualSpoken(nights: Int, from: String, to: String) = "Over your last $nights nights, at least half were asleep from $from to $to"
+        private const val FILLED = "A filled night has your word for it, a hollow one is an estimate."
+        const val LENGTHS_NOTE = "Your last 28 nights with times, by how long they were. $FILLED"
+        const val WEEKDAYS_NOTE = "The last six weeks. $FILLED The light behind a weekday runs from its usual falling asleep to its usual waking."
+        fun weekdaySpoken(day: String, nights: Int, from: String, to: String) =
+            if (nights == 1) "$day, 1 night, $from to $to" else "$day, $nights nights, usually $from to $to"
+        fun lengthsSpoken(nights: Int, shortest: String, longest: String, usual: String) = "$nights nights from $shortest to $longest, usually $usual"
+        fun stretchSpoken(name: String, from: String, duration: String) = "$name: asleep around $from for $duration"
+        const val DAYS_NOTE =
+            "Each face is one day, set by how long you slept the night before it and by how much energy you said it had. " +
+                "These are your own days as you answered them. They do not show what leads to what."
+        fun daysSpoken(answered: Int, of: Int) = "$answered of the last $of days have an answer"
+        fun daysAfterSpoken(days: Int, shortest: String, longest: String, energy: String, pleasant: String) =
+            "$days days after nights of $shortest to $longest: usually energy $energy and pleasant $pleasant of 5"
+        const val PHONE_NOTE =
+            "A quick check is the screen lit for a moment, locked or unlocked, counted from noon to noon. Screen at night is the time it was on " +
+                "from 3 h before you usually fall asleep until you usually wake."
+        fun columnsSpoken(name: String, nights: Int, usual: String, most: String) = "$name over $nights nights: usually $usual, $most at most"
+
         const val REGULARITY = "Regularity"
         const val REGULARITY_NOTE =
             "The Sleep Regularity Index can fall below 0, when sleep tends to flip from one day to the next. Each figure waits for its window to hold enough recorded nights. Sleep figures come from the sleep estimates " +
@@ -441,10 +469,9 @@ object Tone {
             "The laptop was on for $minutes minutes of this evening with nothing recording it, so this figure may be low."
 
         /** The laptop's programs are not running: said in Settings behind a dot on its icon, because twice it went unseen for two weeks. */
-        fun quiet(since: String) = "No laptop use has arrived since $since."
         const val QUIET_DETAIL =
-            "Evening screen time, light and sleep estimates since then leave the laptop out. Its recording programs start only when " +
-                "asked; to start them at every login, run this once on the laptop: tools/activitywatch/install-services.sh"
+            "Screen time, light and sleep estimates since then leave the laptop out. Its recording programs start when you log in to it. " +
+                "If they did not, run this on the laptop: tools/activitywatch/install-services.sh"
 
         /** Phase 5: the phone and the laptop exchange over the home Wi-Fi, started by the phone. */
         const val SYNC_TITLE = "Wi-Fi sync"
@@ -473,7 +500,7 @@ object Tone {
     object Settings {
         const val PERMISSIONS = "Permissions"
         const val USAGE_ACCESS = "Usage access"
-        const val BATTERY_EXEMPT = "Battery saver exemption"
+        const val BATTERY_EXEMPT = "Free of battery limits"
         const val GRANTED = "granted"
         const val MISSING = "missing"
         fun status(name: String, state: String) = "$name: $state"
@@ -483,7 +510,7 @@ object Tone {
         fun lastRun(time: String, outcome: String) = "Last run $time: $outcome"
         fun daysSinceSuccess(days: Long) = "$days days since the last save"
         fun gapWarning(days: Long) =
-            "Nothing saved for $days days. Android keeps about 10 days of events, so older days are lost."
+            "No new data for $days days. Android keeps about 10 days of events, so older days are lost."
         fun workState(state: String) = "Background job: $state"
         fun nextRun(minutes: Long) = "Next scheduled run in about $minutes min"
         fun counts(rawEvents: Long, sessions: Long) = "$rawEvents raw events, $sessions sessions"
@@ -493,8 +520,8 @@ object Tone {
         fun unlockEvidence(fromKeyguard: Boolean) =
             if (fromKeyguard) "Unlocks read from keyguard events" else "No keyguard events seen; unlocks inferred from apps"
         fun thresholds(lockedSeconds: Long, unlockedSeconds: Long, shortMinutes: Long) =
-            "Quick look: under ${lockedSeconds}s locked, under ${unlockedSeconds}s unlocked. " +
-                "Short sessions run up to $shortMinutes min."
+            "Quick check: under ${lockedSeconds}s locked, under ${unlockedSeconds}s unlocked. " +
+                "Short use runs up to $shortMinutes min."
         const val LOCKED_WAKE_PACKAGES = "Apps seen on locked wakes, last 7 days"
         const val NONE_YET = "None in the last 7 days."
         fun packageCount(packageName: String, count: Int) = "$packageName: $count"

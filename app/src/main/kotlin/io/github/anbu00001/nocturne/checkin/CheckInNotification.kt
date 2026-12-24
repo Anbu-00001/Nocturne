@@ -8,8 +8,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Build
-import android.view.View
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -21,17 +22,22 @@ import io.github.anbu00001.nocturne.core.mind.CheckIn
 import io.github.anbu00001.nocturne.core.mind.CheckInReminder
 import io.github.anbu00001.nocturne.core.time.LocalClock
 import io.github.anbu00001.nocturne.data.CheckIns
+import io.github.anbu00001.nocturne.draw.FacePainter
+import io.github.anbu00001.nocturne.draw.Palette
+import io.github.anbu00001.nocturne.hold
 import io.github.anbu00001.nocturne.tone.Brief
 import io.github.anbu00001.nocturne.tone.Tone
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 /**
  * The evening check-in notification ([CheckInReminder] says when). Silent: a low-importance channel and setSilent, so
- * no sound, no vibration and no heads-up; it sits in the shade until answered, dismissed or 04:00. Expanded, it holds
- * the same five by five field as Night in the evening, and a tap there is saved through [NocturneApp.saveCheckIn], the
- * same path; the notification then offers the optional tension row and goes. Collapsed, a tap opens Night.
+ * no sound, no vibration and no heads-up; it sits in the shade until answered, dismissed or 04:00. It holds the same two
+ * questions as the widget, each five faces to tap: how the day was, then how awake it was. Nothing is stored on the first
+ * tap alone; the second is saved through [NocturneApp.saveCheckIn], the same path as everywhere, and the notification goes.
+ * How tense the day was is asked in the app only. A tap beside the faces opens Tonight.
  */
 object CheckInNotification {
     private const val CHANNEL_ID = "checkin"
@@ -39,7 +45,11 @@ object CheckInNotification {
     private const val KEY_ENABLED = "checkInReminder"
     private const val KEY_POSTED_DAY = "checkInPostedDay"
     private const val REQUEST_OPEN = 60
-    private const val REQUEST_SKIP = 70
+
+    /** 11 to 15 for the first tap, 21 to 25 for the second. */
+    private const val REQUEST_PLEASANT = 10
+    private const val REQUEST_ENERGY = 20
+    private const val FACE_DP = 48f
 
     fun enabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
 
@@ -59,42 +69,41 @@ object CheckInNotification {
         if (post(app, now)) prefs(app).edit().putString(KEY_POSTED_DAY, day.toString()).apply()
     }
 
-    /** The five by five field. False when notifications are not allowed, so the day is not marked as asked. */
-    fun post(context: Context, now: Long = System.currentTimeMillis()): Boolean {
+    /** How the day was. False when notifications are not allowed, so the day is not marked as asked. */
+    fun post(context: Context, now: Long = System.currentTimeMillis()): Boolean = ask(context, now, CheckIn.dayOf(now, offsetMinutes(now)), pleasant = null)
+
+    /** After the first tap: how awake it was on that [day], on faces that already wear the first answer. */
+    fun postSecond(context: Context, pleasant: Int, day: LocalDate, now: Long = System.currentTimeMillis()): Boolean = ask(context, now, day, pleasant)
+
+    private fun ask(context: Context, now: Long, day: LocalDate, pleasant: Int?): Boolean {
         if (!allowed(context)) return false
-        // The notification's own title already asks the question.
-        val big = frame(context, null)
-        big.setTextViewText(R.id.checkin_top, Brief.Evening.LIVELY)
-        big.setTextViewText(R.id.checkin_bottom_left, Brief.Evening.ROUGH)
-        big.setTextViewText(R.id.checkin_bottom, Brief.Evening.DRAINED)
-        big.setTextViewText(R.id.checkin_bottom_right, Brief.Evening.GOOD)
-        for (energy in 5 downTo 1) {
-            val row = RemoteViews(context.packageName, R.layout.notification_checkin_row)
-            for (pleasant in 1..5) row.addView(R.id.checkin_row, tile(context, "", tap(context, pleasant * 10 + energy, pleasant, energy, null)))
-            big.addView(R.id.checkin_rows, row)
+        val question = if (pleasant == null) Brief.Evening.ASK else Brief.Evening.ENERGY
+        val faces = (1..5).map { face(context, pleasant ?: it, if (pleasant == null) null else it) }
+        fun view(layout: Int) = RemoteViews(context.packageName, layout).apply {
+            setTextViewText(R.id.checkin_question, question)
+            FACES.forEachIndexed { i, id ->
+                val value = i + 1
+                setImageViewBitmap(id, faces[i])
+                setContentDescription(id, if (pleasant == null) Tone.Mind.pleasant(value) else Tone.Mind.energy(value))
+                setOnClickPendingIntent(id, if (pleasant == null) tap(context, REQUEST_PLEASANT + value, day, value, null) else tap(context, REQUEST_ENERGY + value, day, pleasant, value))
+            }
         }
-        notify(context, now, Tone.Mind.NOTIFY_TEXT, big)
+        notify(context, now, day, question, view(R.layout.notification_checkin_folded), view(R.layout.notification_checkin))
         return true
     }
 
-    /** After a square: the optional tension row, 1 to 5, and Skip. */
-    fun postTension(context: Context, picked: CheckIn) {
-        if (!allowed(context)) return
-        val big = frame(context, Tone.Mind.NOTIFY_TENSION)
-        big.setViewVisibility(R.id.checkin_top, View.GONE)
-        big.setViewVisibility(R.id.checkin_axis, View.GONE)
-        val row = RemoteViews(context.packageName, R.layout.notification_checkin_row)
-        for (tension in 1..5) {
-            row.addView(R.id.checkin_row, tile(context, tension.toString(), tap(context, 100 + tension, picked.pleasant, picked.energy, tension)))
+    private val FACES = listOf(R.id.checkin_face_1, R.id.checkin_face_2, R.id.checkin_face_3, R.id.checkin_face_4, R.id.checkin_face_5)
+
+    private fun face(context: Context, pleasant: Int, energy: Int?): Bitmap {
+        val side = (FACE_DP * context.resources.displayMetrics.density).roundToInt()
+        return Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).also {
+            FacePainter.draw(Canvas(it), Palette.EVENING, side / 2f, side / 2f, side * 0.46f, pleasant.toFloat(), energy?.toFloat() ?: FacePainter.PLAIN_ENERGY)
         }
-        row.addView(R.id.checkin_row, tile(context, Tone.Mind.NOTIFY_SKIP, skip(context)))
-        big.addView(R.id.checkin_rows, row)
-        notify(context, System.currentTimeMillis(), Tone.Mind.NOTIFY_TENSION, big)
     }
 
     fun cancel(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
 
-    private fun notify(context: Context, now: Long, text: String, big: RemoteViews) {
+    private fun notify(context: Context, now: Long, day: LocalDate, question: String, small: RemoteViews, big: RemoteViews) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, Tone.Mind.NOTIFY_CHANNEL, NotificationManager.IMPORTANCE_LOW).apply {
@@ -104,17 +113,18 @@ object CheckInNotification {
             },
         )
         // Gone at 04:00, when the check-in day it asks about ends.
-        val offset = offsetMinutes(now)
-        val dayEnd = CheckIn.dayStartUtc(CheckIn.dayOf(now, offset).plusDays(1), offset)
+        val dayEnd = CheckIn.dayStartUtc(day.plusDays(1), offsetMinutes(now))
         manager.notify(
             NOTIFICATION_ID,
             NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(context.applicationInfo.icon)
-                .setContentTitle(Brief.Evening.ASK)
-                .setContentText(text)
+                .setSmallIcon(R.drawable.ic_moon)
+                .setColor(Palette.EVENING.sun)
+                .setContentTitle(question)
                 .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(small)
                 .setCustomBigContentView(big)
-                .setContentIntent(openNight(context))
+                .setContentIntent(openTonight(context))
+                .setShowWhen(false)
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
@@ -124,39 +134,22 @@ object CheckInNotification {
         )
     }
 
-    private fun frame(context: Context, hint: String?) = RemoteViews(context.packageName, R.layout.notification_checkin).apply {
-        setViewVisibility(R.id.checkin_hint, if (hint == null) View.GONE else View.VISIBLE)
-        if (hint != null) setTextViewText(R.id.checkin_hint, hint)
-    }
-
-    private fun tile(context: Context, text: String, onTap: PendingIntent) = RemoteViews(context.packageName, R.layout.notification_checkin_tile).apply {
-        setTextViewText(R.id.checkin_tile, text)
-        setOnClickPendingIntent(R.id.checkin_tile, onTap)
-    }
-
-    private fun tap(context: Context, requestCode: Int, pleasant: Int, energy: Int, tension: Int?): PendingIntent = PendingIntent.getBroadcast(
+    private fun tap(context: Context, requestCode: Int, day: LocalDate, pleasant: Int, energy: Int?): PendingIntent = PendingIntent.getBroadcast(
         context,
         requestCode,
         Intent(context, CheckInTapReceiver::class.java)
+            .putExtra(CheckInTapReceiver.EXTRA_DAY, day.toString())
             .putExtra(CheckInTapReceiver.EXTRA_PLEASANT, pleasant)
-            .putExtra(CheckInTapReceiver.EXTRA_ENERGY, energy)
-            .putExtra(CheckInTapReceiver.EXTRA_TENSION, tension ?: 0),
+            .putExtra(CheckInTapReceiver.EXTRA_ENERGY, energy ?: 0),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun skip(context: Context): PendingIntent = PendingIntent.getBroadcast(
-        context,
-        REQUEST_SKIP,
-        Intent(context, CheckInTapReceiver::class.java).putExtra(CheckInTapReceiver.EXTRA_SKIP, true),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-
-    private fun openNight(context: Context): PendingIntent = PendingIntent.getActivity(
+    private fun openTonight(context: Context): PendingIntent = PendingIntent.getActivity(
         context,
         REQUEST_OPEN,
         Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            .putExtra(MainActivity.EXTRA_SHOW_LAST_NIGHT, false),
+            .putExtra(MainActivity.EXTRA_SHOW_TONIGHT, true),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
@@ -175,31 +168,26 @@ object CheckInNotification {
 }
 
 /**
- * A square or a tension tap in the check-in notification. Not exported: only PendingIntents Nocturne made reach it.
- * The square's two values ride along with the tension tap, so the second tap replaces the day's answer with all three.
+ * A face tapped in the check-in notification. Not exported: only PendingIntents Nocturne made reach it. The day it asked about
+ * rides along, and the first answer with the second tap, so half a check-in is kept nowhere.
  */
 class CheckInTapReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pleasant = intent.getIntExtra(EXTRA_PLEASANT, 0)
         val energy = intent.getIntExtra(EXTRA_ENERGY, 0)
-        if (intent.getBooleanExtra(EXTRA_SKIP, false) || pleasant !in 1..5 || energy !in 1..5) {
-            CheckInNotification.cancel(context)
+        val day = LocalDate.parse(intent.getStringExtra(EXTRA_DAY) ?: return)
+        if (pleasant !in 1..5) return
+        if (energy !in 1..5) {
+            CheckInNotification.postSecond(context, pleasant, day)
             return
         }
-        val tension = intent.getIntExtra(EXTRA_TENSION, 0).takeIf { it in 1..5 }
-        val checkIn = CheckIn(pleasant, energy, tension)
         val app = context.applicationContext as NocturneApp
-        val pending = goAsync()
-        app.saveCheckIn(checkIn).invokeOnCompletion { failure ->
-            if (failure == null && tension == null) CheckInNotification.postTension(context, checkIn)
-            pending.finish()
-        }
+        hold(app, app.saveCheckIn(CheckIn(pleasant, energy), day))
     }
 
     companion object {
+        const val EXTRA_DAY = "day"
         const val EXTRA_PLEASANT = "pleasant"
         const val EXTRA_ENERGY = "energy"
-        const val EXTRA_TENSION = "tension"
-        const val EXTRA_SKIP = "skip"
     }
 }

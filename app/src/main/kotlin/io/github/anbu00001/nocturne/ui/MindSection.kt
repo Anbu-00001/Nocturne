@@ -1,28 +1,15 @@
 package io.github.anbu00001.nocturne.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.anbu00001.nocturne.NocturneApp
 import io.github.anbu00001.nocturne.core.mind.AlarmGroup
@@ -30,15 +17,13 @@ import io.github.anbu00001.nocturne.core.mind.CheckIn
 import io.github.anbu00001.nocturne.core.mind.MoodLinks
 import io.github.anbu00001.nocturne.core.sleep.BedtimeAlarmSummary
 import io.github.anbu00001.nocturne.data.BedtimeAlarms
-import io.github.anbu00001.nocturne.data.CheckIns
 import io.github.anbu00001.nocturne.data.MindHistory
 import io.github.anbu00001.nocturne.tone.Tone
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-/** Details: the shape of nights and days in figures. Research and limits, once shown under each, are behind the info tap. */
+/** Part of Patterns' figures: the shape of nights and days. Research and limits, once shown under each, are behind the info tap. */
 @Composable
 fun RhythmSection(app: NocturneApp, key: Any?) {
     var report by remember { mutableStateOf<MindHistory.Report?>(null) }

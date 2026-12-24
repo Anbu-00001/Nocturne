@@ -6,7 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
+import android.provider.AlarmClock
 import android.provider.Settings
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import io.github.anbu00001.nocturne.collector.AndroidUsageEventSource
 import java.util.concurrent.ConcurrentHashMap
 
@@ -34,6 +39,13 @@ object SystemAccess {
     fun openAppInfo(context: Context) =
         startFirst(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri(context)))
 
+    /** The clock's own list of alarms, or the clock itself where it does not let other apps open the list. */
+    fun openAlarms(context: Context, clocks: Collection<String>) = startFirst(
+        context,
+        Intent(AlarmClock.ACTION_SHOW_ALARMS),
+        *clocks.mapNotNull(context.packageManager::getLaunchIntentForPackage).toTypedArray(),
+    )
+
     /** Hands the link to the browser; Nocturne itself has no internet permission. */
     fun openUrl(context: Context, url: String) = startFirst(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
@@ -51,14 +63,30 @@ object SystemAccess {
     }
 }
 
-/** Human app names, falling back to the package name for apps not visible to Nocturne. */
+/** Where an app's icon is read; none outside the app itself. */
+val LocalAppLabels = staticCompositionLocalOf<AppLabels?> { null }
+
+/** Human app names and icons, falling back to the package name and to no icon for apps not visible to Nocturne. */
 class AppLabels(private val context: Context) {
     private val cache = ConcurrentHashMap<String, String>()
+    private val icons = ConcurrentHashMap<String, ImageBitmap>()
 
     fun of(packageName: String): String = cache.getOrPut(packageName) {
         runCatching {
             val pm = context.packageManager
             pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
         }.getOrDefault(packageName)
+    }
+
+    /** The icon if it was read before; [icon] reads it, which touches the disk. */
+    fun known(packageName: String): ImageBitmap? = icons[packageName]
+
+    fun icon(packageName: String): ImageBitmap? = icons[packageName] ?: runCatching {
+        val side = (ICON_DP * context.resources.displayMetrics.density).toInt()
+        context.packageManager.getApplicationIcon(packageName).toBitmap(side, side).asImageBitmap().also { icons[packageName] = it }
+    }.getOrNull()
+
+    private companion object {
+        const val ICON_DP = 40
     }
 }

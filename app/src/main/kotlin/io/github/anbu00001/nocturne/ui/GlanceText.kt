@@ -14,7 +14,7 @@ import io.github.anbu00001.nocturne.tone.Tone
 import kotlin.math.roundToInt
 
 /**
- * A [io.github.anbu00001.nocturne.data.Digests.Glance] in sentences. Details, a screen reader and the debug receiver all read
+ * A [io.github.anbu00001.nocturne.data.Digests.Glance] in sentences. Patterns, a screen reader and the debug receiver all read
  * these, so what is checked from the laptop over adb is the text the phone shows.
  */
 object GlanceText {
@@ -46,7 +46,7 @@ object GlanceText {
     fun canConfirm(night: NightEntity, report: SleepReportEntity?): Boolean =
         report == null && night.source == SleepSource.INFERRED && (night.noSleep || night.estimatedSleepOnset != null)
 
-    /** Details' paragraph for the week, each figure beside the four weeks before where those exist. */
+    /** Patterns' words for the week, each figure beside the four weeks before where those exist. */
     fun weekLines(digest: WeekDigest): List<String> {
         val week = digest.week ?: return emptyList()
         val before: PeriodSummary? = digest.baseline
@@ -104,7 +104,7 @@ object GlanceText {
         )
     }
 
-    /** Details' comparison of nights with and without evening music; while there are too few of either, how many there are. */
+    /** Patterns' comparison of nights with and without evening music; while there are too few of either, how many there are. */
     fun musicSplit(report: MusicHistory.Report): List<String> {
         if (!report.anyMusic) return listOf(Tone.Music.NONE_RECORDED)
         val split = report.split

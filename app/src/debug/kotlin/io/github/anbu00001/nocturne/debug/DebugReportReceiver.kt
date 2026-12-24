@@ -24,7 +24,7 @@ import io.github.anbu00001.nocturne.ui.GlanceText
 import io.github.anbu00001.nocturne.ui.NightState
 import io.github.anbu00001.nocturne.ui.formatNight
 import io.github.anbu00001.nocturne.ui.rangeText
-import io.github.anbu00001.nocturne.widget.NocturneWidget
+import io.github.anbu00001.nocturne.widget.WidgetKind
 import java.io.File
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -48,12 +48,12 @@ import java.time.ZoneId
  *   ... --es focus delete --el id 3                  remove a test block from the history
  *   ... --es gaps preview                            the card the rules would show now (no prompt recorded) and the weekly list
  *   ... --es night 2026-11-09 --ez confirm true  "About right" for that night, as the widget's tap does
- *   ... --es glance show                         every line the widget and Details' "This week" would show now
- *   ... --es mind show                           Details' Rhythm section and the check-in lines (no check-in is ever written from here)
+ *   ... --es glance show                         what the night widget says and every line behind Patterns' "This week"
+ *   ... --es mind show                           Patterns' Rhythm figures and the check-in lines (no check-in is ever written from here)
  *   ... --es checkin notify|cancel|state            post the evening check-in notification now (no day is marked asked), take it
  *                                                    away, or print the switch, the day last asked and today's answer
  *   ... --es alarm show                          alarms set for the night over the last 35 nights, and each night's line
- *   ... --es music show                          music before sleep for the last 14 nights, and Details' comparison
+ *   ... --es music show                          music before sleep for the last 14 nights, and Patterns' comparison
  *   ... --es export all                              Settings' "Export all data" into files/exports, then
  *       adb exec-out run-as io.github.anbu00001.nocturne cat files/exports/<name printed> > export.zip
  */
@@ -118,16 +118,16 @@ class DebugReportReceiver : BroadcastReceiver() {
         }
     }
 
-    /** The widget's lines, then Details' paragraph, as they would be drawn now; whether a widget is placed is said too. */
+    /** The night widget's lines, then the week's as Patterns tells it; how many of each widget are placed is said too. */
     private suspend fun glance(app: NocturneApp): String {
         val glance = app.digests.glance(System.currentTimeMillis())
         val night = glance.night
-        val placed = AppWidgetManager.getInstance(app).getAppWidgetIds(ComponentName(app, NocturneWidget::class.java)).size
+        val placed = WidgetKind.entries.joinToString { "${it.name} ${AppWidgetManager.getInstance(app).getAppWidgetIds(ComponentName(app, it.receiver)).size}" }
         val widget = listOfNotNull(
             night?.let { Tone.LastNight.nightTitle(formatNight(it.dateOfNight)) },
             night?.let { GlanceText.night(it, glance.report) } ?: Tone.Widget.EMPTY,
             night?.takeIf { GlanceText.canConfirm(it, glance.report) }?.let { n ->
-                NightState.rivalOf(n)?.let { "or ${rangeText(it)}" } ?: "[${Brief.Night.RIGHT}] [${Brief.Night.FIX}]"
+                NightState.rivalOf(n)?.let { "or ${rangeText(it)}" } ?: "[${Brief.Night.YES}] [${Brief.Night.FIX}]"
             },
         )
         val patterns = glance.week?.let { GlanceText.weekLines(it) + GlanceText.lateApps(it, app.labels::of) }.orEmpty()

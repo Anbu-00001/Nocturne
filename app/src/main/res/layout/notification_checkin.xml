@@ -1,63 +1,56 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The evening check-in notification's expanded view: a hint, then rows of squares (five by five, or one row for tension).
-     Rows and squares are added in code (CheckInNotification). Text keeps the notification's own appearance, so it reads
-     in the light and dark shade alike. -->
+<!-- The evening check-in: a question over five faces (CheckInNotification draws them). The text keeps the notification's own
+     appearance, so it reads in the light and the dark shade alike. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
     <TextView
-        android:id="@+id/checkin_hint"
+        android:id="@+id/checkin_question"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textAppearance="@android:style/TextAppearance.Material.Notification" />
-
-    <TextView
-        android:id="@+id/checkin_top"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:gravity="center"
-        android:textAppearance="@android:style/TextAppearance.Material.Notification.Info" />
+        android:layout_marginBottom="6dp"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />
 
     <LinearLayout
-        android:id="@+id/checkin_rows"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical" />
-
-    <LinearLayout
-        android:id="@+id/checkin_axis"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/checkin_bottom_left"
+        <ImageView
+            android:id="@+id/checkin_face_1"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
             android:layout_weight="1"
-            android:gravity="start"
-            android:maxLines="1"
-            android:textAppearance="@android:style/TextAppearance.Material.Notification.Info" />
+            android:scaleType="fitCenter" />
 
-        <TextView
-            android:id="@+id/checkin_bottom"
+        <ImageView
+            android:id="@+id/checkin_face_2"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
             android:layout_weight="1"
-            android:gravity="center"
-            android:maxLines="1"
-            android:textAppearance="@android:style/TextAppearance.Material.Notification.Info" />
+            android:scaleType="fitCenter" />
 
-        <TextView
-            android:id="@+id/checkin_bottom_right"
+        <ImageView
+            android:id="@+id/checkin_face_3"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
             android:layout_weight="1"
-            android:gravity="end"
-            android:maxLines="1"
-            android:textAppearance="@android:style/TextAppearance.Material.Notification.Info" />
+            android:scaleType="fitCenter" />
+
+        <ImageView
+            android:id="@+id/checkin_face_4"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:scaleType="fitCenter" />
+
+        <ImageView
+            android:id="@+id/checkin_face_5"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:scaleType="fitCenter" />
     </LinearLayout>
 </LinearLayout>

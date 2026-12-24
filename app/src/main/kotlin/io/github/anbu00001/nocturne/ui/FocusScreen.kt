@@ -8,10 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.anbu00001.nocturne.NocturneApp
@@ -63,21 +62,21 @@ fun FocusScreen(app: NocturneApp) {
             Text(if (timer.kind == TimerKind.FOCUS) Tone.Focus.FOCUS_RUNNING else Tone.Focus.BREAK_RUNNING, style = MaterialTheme.typography.titleMedium)
             Text(countdown(timer.remainingMs(now)), style = MaterialTheme.typography.displayLarge)
             Text(Tone.Focus.endsAt(clockText(timer.endTs, offset)), color = muted)
-            Button(onClick = focus::stop) { Text(Tone.Focus.STOP) }
+            QuietButton(Tone.Focus.STOP, onClick = focus::stop)
         } else {
-            Text(Tone.Focus.FOCUS_LENGTH, style = MaterialTheme.typography.titleSmall)
+            Text(Tone.Focus.FOCUS_LENGTH, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
             MinuteChips(FocusTimer.FOCUS_MINUTES, focusMinutes) {
                 focusMinutes = it
                 focus.focusMinutes = it
             }
-            Text(Tone.Focus.BREAK_LENGTH, style = MaterialTheme.typography.titleSmall)
+            Text(Tone.Focus.BREAK_LENGTH, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
             MinuteChips(FocusTimer.BREAK_MINUTES, breakMinutes) {
                 breakMinutes = it
                 focus.breakMinutes = it
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { focus.start(TimerKind.FOCUS) }) { Text(Tone.Focus.START_FOCUS) }
-                OutlinedButton(onClick = { focus.start(TimerKind.BREAK) }) { Text(Tone.Focus.START_BREAK) }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MainButton(Tone.Focus.START_FOCUS, Modifier.weight(1.4f)) { focus.start(TimerKind.FOCUS) }
+                QuietButton(Tone.Focus.START_BREAK, Modifier.weight(1f)) { focus.start(TimerKind.BREAK) }
             }
         }
         if (!focus.exactAlarms) Text(Tone.Focus.INEXACT, style = MaterialTheme.typography.bodySmall, color = muted)
@@ -110,7 +109,7 @@ fun FocusScreen(app: NocturneApp) {
 private fun MinuteChips(options: List<Int>, selected: Int, onSelect: (Int) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (minutes in options) {
-            FilterChip(selected = minutes == selected, onClick = { onSelect(minutes) }, label = { Text(Tone.Focus.minutes(minutes)) })
+            Choice(Tone.Focus.minutes(minutes), minutes == selected) { onSelect(minutes) }
         }
     }
 }

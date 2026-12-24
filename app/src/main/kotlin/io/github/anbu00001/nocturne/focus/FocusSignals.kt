@@ -15,6 +15,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import io.github.anbu00001.nocturne.R
 import io.github.anbu00001.nocturne.core.focus.RunningTimer
 import io.github.anbu00001.nocturne.core.focus.TimerKind
 import io.github.anbu00001.nocturne.core.time.LocalClock
@@ -72,7 +73,7 @@ internal class FocusSignals(private val context: Context) {
         manager.notify(
             NOTIFICATION_ID,
             NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(context.applicationInfo.icon)
+                .setSmallIcon(R.drawable.ic_moon)
                 .setContentTitle(Tone.Focus.CHANNEL_NAME)
                 .setContentText(text)
                 .setContentIntent(openNocturne(context))

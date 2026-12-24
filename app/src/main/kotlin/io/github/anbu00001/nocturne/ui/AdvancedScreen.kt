@@ -96,7 +96,8 @@ data class LightSettings(
 
 class AdvancedViewModel(private val app: NocturneApp) : ViewModel() {
 
-    val health: StateFlow<Health> = combine(
+    // Null until the first read: "Nothing has been saved yet" beside a full database would be untrue.
+    val health: StateFlow<Health?> = combine(
         app.database.harvest().observeLatestRun(),
         app.database.harvest().observeLastSuccess(),
         app.database.rawEvents().observeCount(),
@@ -104,17 +105,17 @@ class AdvancedViewModel(private val app: NocturneApp) : ViewModel() {
         HarvestScheduler.observePeriodic(app),
     ) { run, success, raw, sessions, work ->
         Health(run, success, raw, sessions, work.firstOrNull())
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Health())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val sleep: StateFlow<SleepSettings> = combine(
+    val sleep: StateFlow<SleepSettings?> = combine(
         app.database.sleep().observeNights(),
         app.database.sleep().observeReportCount(),
     ) { nights, reports ->
         SleepSettings(nights.lastOrNull { it.windowPersonalised } ?: nights.lastOrNull(), reports)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SleepSettings())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val laptops: StateFlow<List<LaptopHostEntity>> = app.database.laptop().observeHosts()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val laptops: StateFlow<List<LaptopHostEntity>?> = app.database.laptop().observeHosts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val sync: StateFlow<SyncState> = app.syncStore.state
 
@@ -127,12 +128,12 @@ class AdvancedViewModel(private val app: NocturneApp) : ViewModel() {
         LanSyncScheduler.cancel(app)
     }
 
-    val light: StateFlow<LightSettings> = combine(
+    val light: StateFlow<LightSettings?> = combine(
         app.database.light().observeLatest(),
         app.database.light().observeCountSince(System.currentTimeMillis() - LocalClock.DAY_MS),
     ) { latest, lastDay ->
         LightSettings(latest, lastDay)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LightSettings())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _diagnostics = MutableStateFlow(Diagnostics())
     val diagnostics = _diagnostics.asStateFlow()
@@ -235,35 +236,39 @@ fun AdvancedScreen(app: NocturneApp, usageAccess: Boolean, batteryExempt: Boolea
 
         HorizontalDivider()
         SectionTitle(Tone.Settings.HARVESTER)
-        val run = health.latestRun
-        Text(if (run == null) Tone.Settings.NEVER_RUN else Tone.Settings.lastRun(dateTime(run.finishedAt), outcomeLabel(run.outcome)))
-        health.lastSuccessAt?.let { success ->
-            val days = (System.currentTimeMillis() - success) / LocalClock.DAY_MS
-            Text(Tone.Settings.daysSinceSuccess(days))
-            if (days > HARVEST_WARN_DAYS) Text(Tone.Settings.gapWarning(days), color = MaterialTheme.colorScheme.error)
-        }
-        health.work?.let { work ->
-            Text(Tone.Settings.workState(work.state.name.lowercase()), color = muted)
-            val next = work.nextScheduleTimeMillis
-            if (work.state == WorkInfo.State.ENQUEUED && next != Long.MAX_VALUE) {
-                Text(Tone.Settings.nextRun(maxOf((next - System.currentTimeMillis()) / 60_000, 0)), color = muted)
+        health?.let { health ->
+            val run = health.latestRun
+            Text(if (run == null) Tone.Settings.NEVER_RUN else Tone.Settings.lastRun(dateTime(run.finishedAt), outcomeLabel(run.outcome)))
+            health.lastSuccessAt?.let { success ->
+                val days = (System.currentTimeMillis() - success) / LocalClock.DAY_MS
+                Text(Tone.Settings.daysSinceSuccess(days))
+                if (days > HARVEST_WARN_DAYS) Text(Tone.Settings.gapWarning(days), color = MaterialTheme.colorScheme.error)
             }
+            health.work?.let { work ->
+                Text(Tone.Settings.workState(work.state.name.lowercase()), color = muted)
+                val next = work.nextScheduleTimeMillis
+                if (work.state == WorkInfo.State.ENQUEUED && next != Long.MAX_VALUE) {
+                    Text(Tone.Settings.nextRun(maxOf((next - System.currentTimeMillis()) / 60_000, 0)), color = muted)
+                }
+            }
+            Text(Tone.Settings.counts(health.rawEvents, health.sessions), color = muted)
         }
-        Text(Tone.Settings.counts(health.rawEvents, health.sessions), color = muted)
         Button(onClick = vm::harvestNow) { Text(Tone.Settings.HARVEST_NOW) }
 
         HorizontalDivider()
         SectionTitle(Tone.Light.SECTION, Tone.Light.NOTIFICATION_NOTE)
         if (lightEnabled) Text(Tone.Light.sampler(samplerRunning))
-        val latestSample = light.latest
-        Text(
-            if (latestSample == null) {
-                Tone.Light.NO_SAMPLES
-            } else {
-                Tone.Light.lastSample(dateTime(latestSample.timestamp + latestSample.durationMs), light.lastDay)
-            },
-            color = muted,
-        )
+        light?.let { light ->
+            val latestSample = light.latest
+            Text(
+                if (latestSample == null) {
+                    Tone.Light.NO_SAMPLES
+                } else {
+                    Tone.Light.lastSample(dateTime(latestSample.timestamp + latestSample.durationMs), light.lastDay)
+                },
+                color = muted,
+            )
+        }
         refusal?.let { Text(Tone.Light.refused(dateTime(it.at), it.reason), color = MaterialTheme.colorScheme.error) }
         Text(
             lightSensor?.let { Tone.Light.sensor(it.name, plainNumber(it.resolutionLux.toDouble()), plainNumber(it.maximumLux.toDouble())) }
@@ -298,7 +303,7 @@ fun AdvancedScreen(app: NocturneApp, usageAccess: Boolean, batteryExempt: Boolea
         }
         HorizontalDivider()
         SectionTitle(Tone.Settings.SLEEP)
-        val latest = sleep.latest
+        val latest = sleep?.latest
         if (latest != null && latest.windowPersonalised) {
             val onsetMinute = Math.floorMod(latest.eveningWindowStartMinute + EveningWindow.LEAD_MINUTES, LocalClock.MINUTES_PER_DAY)
             Text(Tone.Settings.habitual(minuteText(onsetMinute), minuteText(latest.eveningWindowEndMinute), latest.windowNights))
@@ -306,18 +311,18 @@ fun AdvancedScreen(app: NocturneApp, usageAccess: Boolean, batteryExempt: Boolea
                 Tone.Settings.eveningWindow(windowText(EveningWindow(latest.eveningWindowStartMinute, latest.eveningWindowEndMinute))),
                 color = muted,
             )
-        } else {
+        } else if (sleep != null) {
             Text(Tone.Settings.HABITUAL_PENDING, color = muted)
         }
         Text(Tone.Settings.screenTimeout(Tone.duration(screenTimeoutMs)), color = muted)
-        Text(Tone.Settings.reports(sleep.reports), color = muted)
+        sleep?.let { Text(Tone.Settings.reports(it.reports), color = muted) }
 
         HorizontalDivider()
         SectionTitle(Tone.Laptop.SECTION, Tone.Laptop.NOTE + "\n\n" + Tone.Laptop.SYNC_NOTE)
-        if (laptops.isEmpty()) {
+        if (laptops?.isEmpty() == true) {
             Text(Tone.Laptop.NONE, color = muted)
         } else {
-            for (laptop in laptops) {
+            for (laptop in laptops.orEmpty()) {
                 Text(Tone.Laptop.host(laptop.host, dateTime(laptop.lastImportAt), dateTime(laptop.coveredToTs), laptop.lastImportSpans))
                 Text(Tone.Laptop.panel(laptop.widthMm, laptop.heightMm, plainNumber(laptop.peakNits)), color = muted)
             }

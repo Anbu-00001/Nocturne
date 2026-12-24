@@ -1,6 +1,7 @@
 package io.github.anbu00001.nocturne
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import io.github.anbu00001.nocturne.collector.AndroidPowerSource
 import io.github.anbu00001.nocturne.collector.AndroidUsageEventSource
 import io.github.anbu00001.nocturne.collector.CollectorHost
@@ -20,17 +21,21 @@ import io.github.anbu00001.nocturne.sync.SyncStore
 import io.github.anbu00001.nocturne.data.CheckIns
 import io.github.anbu00001.nocturne.data.DerivedTables
 import io.github.anbu00001.nocturne.data.Digests
+import io.github.anbu00001.nocturne.data.GoodNights
+import io.github.anbu00001.nocturne.data.NightStories
 import io.github.anbu00001.nocturne.data.NocturneDatabase
 import io.github.anbu00001.nocturne.data.Reflections
 import io.github.anbu00001.nocturne.data.SleepConfirmations
-import io.github.anbu00001.nocturne.data.SleepReportEntity
 import io.github.anbu00001.nocturne.ui.AppLabels
-import io.github.anbu00001.nocturne.widget.NocturneWidget
+import io.github.anbu00001.nocturne.ui.currentOffsetMinutes
+import io.github.anbu00001.nocturne.widget.Widgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalDate
 
 /** Manual DI: one database, one harvester, shared by the UI, the worker, the receivers and the light service. Open for the whole-app test. */
 open class NocturneApp : Application(), CollectorHost {
@@ -44,8 +49,16 @@ open class NocturneApp : Application(), CollectorHost {
     val reflections by lazy { Reflections(database) }
     val focus by lazy { FocusController(this) }
 
-    /** The latest night, the week beside the four before, and the laptop's silence: the widget and Details read it. */
+    /** The latest night, the week beside the four before, and the laptop's silence: the debug receiver and Patterns read it. */
     val digests by lazy { Digests(database) }
+
+    /** The clock apps on this phone: whose alarms count, and which never name the last app of a night. */
+    val clockPackages: List<String> by lazy { deviceProfile.classifierConfig(false).alarmPackages.toList() }
+
+    /** What was noticed around a night. */
+    val nightStories by lazy {
+        NightStories(database, deviceProfile.sleepConfig(), clockPackages, quiet = deviceProfile.classifierConfig(false).trivialPackages + clockPackages + packageName)
+    }
 
     /** Phase 5: the paired laptop and the latest Wi-Fi exchange with it. */
     val syncStore by lazy { SyncStore(this) }
@@ -83,76 +96,97 @@ open class NocturneApp : Application(), CollectorHost {
         appScope.launch {
             harvester.recomputeAll()
             prefs.edit().putString(KEY_MODEL_VERSION, version).apply()
+            Widgets.update(this@NocturneApp)
         }
     }
 
     fun harvestNow(): Job = appScope.launch {
         harvester.harvest()
-        NocturneWidget.refresh(this@NocturneApp)
+        Widgets.update(this@NocturneApp)
     }
 
     override fun onHarvested() {
-        NocturneWidget.refresh(this)
+        Widgets.refresh(this)
         appScope.launch { CheckInNotification.maybePost(this@NocturneApp) }
     }
 
     /**
-     * One tap on "About right": the estimate on screen becomes the user's entry for the night, marked as a confirmation
-     * (see [SleepConfirmations]). Nothing happens when the night was already entered or has no verdict.
+     * "Yes", or one of the two readings of an unsure night: the times that were shown become the user's entry, marked as a
+     * confirmation (see [SleepConfirmations]). They are the model's own, so they say which stretch was sleep and nothing about
+     * how far its edges are off. Without times it was shown as a night without sleep.
      */
-    fun confirmSleepEstimate(nightDate: String): Job = appScope.launch {
-        if (SleepConfirmations(database).confirm(nightDate, System.currentTimeMillis())) harvester.recomputeNights()
-        NocturneWidget.refresh(this@NocturneApp)
+    fun agree(nightDate: String, onsetTs: Long?, wakeTs: Long?, utcOffsetMinutes: Int): Job = appScope.launch {
+        val now = System.currentTimeMillis()
+        val nights = SleepConfirmations(database)
+        answered(if (onsetTs == null || wakeTs == null) nights.chooseNoSleep(nightDate, utcOffsetMinutes, now) else nights.choose(nightDate, onsetTs, wakeTs, utcOffsetMinutes, now))
     }
 
-    /**
-     * One of the two times an unsure night offered. Marked as a confirmation, like [confirmSleepEstimate]: the times are the
-     * model's own, so they say which stretch was sleep and nothing about how far its edges are off.
-     */
-    fun chooseSleep(nightDate: String, onsetTs: Long, wakeTs: Long, utcOffsetMinutes: Int): Job = appScope.launch {
-        if (SleepConfirmations(database).choose(nightDate, onsetTs, wakeTs, utcOffsetMinutes, System.currentTimeMillis())) harvester.recomputeNights()
-        NocturneWidget.refresh(this@NocturneApp)
+    /** The same for the debug receiver, which has shown no times: the estimate as it stands. */
+    fun confirmSleepEstimate(nightDate: String): Job = appScope.launch { answered(SleepConfirmations(database).confirm(nightDate, System.currentTimeMillis())) }
+
+    /** Deriving every night again takes a moment, so the widgets show the answer first and once more when that is done. */
+    private suspend fun answered(stored: Boolean) {
+        Widgets.update(this)
+        if (!stored) return
+        harvester.recomputeNights()
+        Widgets.update(this)
     }
 
     /** The user's own sleep times for a night (spec §6.3): kept as entered, then every night is re-derived. */
-    fun saveSleepReport(nightDate: String, onsetTs: Long, wakeTs: Long, utcOffsetMinutes: Int, sleepLatencyScore: Int? = null) {
-        appScope.launch {
-            // Dragging an edge does not ask how long falling asleep took, so an answer given earlier stays.
-            val latency = sleepLatencyScore ?: database.sleep().report(nightDate)?.sleepLatencyScore
-            database.sleep().upsertReport(
-                SleepReportEntity(nightDate, onsetTs, wakeTs, utcOffsetMinutes, System.currentTimeMillis(), sleepLatencyScore = latency),
-            )
-            harvester.recomputeNights()
-            NocturneWidget.refresh(this@NocturneApp)
-        }
+    fun saveSleepReport(nightDate: String, onsetTs: Long, wakeTs: Long, utcOffsetMinutes: Int, sleepLatencyScore: Int? = null): Job = appScope.launch {
+        SleepConfirmations(database).enter(nightDate, onsetTs, wakeTs, utcOffsetMinutes, System.currentTimeMillis(), sleepLatencyScore)
+        answered(true)
     }
 
-    /** "I did not sleep": the night stays sleepless through every recompute and teaches no corrective offset. */
-    fun saveNoSleepReport(nightDate: String, utcOffsetMinutes: Int) {
-        appScope.launch {
-            database.sleep().upsertReport(SleepReportEntity(nightDate, 0, 0, utcOffsetMinutes, System.currentTimeMillis(), noSleep = true))
-            harvester.recomputeNights()
-            NocturneWidget.refresh(this@NocturneApp)
-        }
+    fun saveNoSleepReport(nightDate: String, utcOffsetMinutes: Int): Job = appScope.launch {
+        SleepConfirmations(database).enterNoSleep(nightDate, utcOffsetMinutes, System.currentTimeMillis())
+        answered(true)
     }
 
     fun removeSleepReport(nightDate: String): Job = appScope.launch {
-        database.sleep().deleteReport(nightDate)
-        harvester.recomputeNights()
-        NocturneWidget.refresh(this@NocturneApp)
+        SleepConfirmations(database).takeBack(nightDate)
+        answered(true)
     }
 
-    /** The daily check-in: one a day, a later tap replaces it; the widget then shows it. */
-    fun saveCheckIn(checkIn: CheckIn): Job = appScope.launch {
-        // Answered, wherever it was: the evening notification has nothing left to ask (a square in it posts the tension row after).
+    /** The daily check-in: one a day, a later tap replaces it; the widget then shows it. [day]: the one that was asked about. */
+    fun saveCheckIn(checkIn: CheckIn, day: LocalDate? = null): Job = appScope.launch {
+        // Answered, wherever it was: the evening notification has nothing left to ask.
         CheckInNotification.cancel(this@NocturneApp)
         val now = System.currentTimeMillis()
-        CheckIns(database).save(checkIn, now, java.time.ZoneId.systemDefault().rules.getOffset(java.time.Instant.ofEpochMilli(now)).totalSeconds / 60)
-        NocturneWidget.refresh(this@NocturneApp)
+        val offset = currentOffsetMinutes(now)
+        CheckIns(database).save(checkIn, now, offset, day ?: CheckIn.dayOf(now, offset))
+        Widgets.update(this@NocturneApp)
+    }
+
+    /** The phone goes down to sleep now, in the user's own word. The estimate made in the morning weighs it. */
+    fun sayGoodNight(): Job = appScope.launch {
+        val now = System.currentTimeMillis()
+        GoodNights(database).save(now, currentOffsetMinutes(now))
+        Widgets.update(this@NocturneApp)
+    }
+
+    fun takeBackGoodNight(night: LocalDate): Job = appScope.launch {
+        GoodNights(database).undo(night, currentOffsetMinutes())
+        Widgets.update(this@NocturneApp)
     }
 
     companion object {
         const val PREFS = "nocturne"
         private const val KEY_MODEL_VERSION = "modelVersion"
+    }
+}
+
+/** Android gives a receiver ten seconds at the least before it calls the app stuck. */
+private const val HOLD_MS = 8_000L
+
+/**
+ * Keeps a broadcast open until [work] is done. A process whose receiver has returned may be frozen on the spot, with the
+ * answer stored and the widgets still asking.
+ */
+fun BroadcastReceiver.hold(app: NocturneApp, work: Job) {
+    val pending = goAsync()
+    app.appScope.launch {
+        withTimeoutOrNull(HOLD_MS) { work.join() }
+        pending?.finish()
     }
 }

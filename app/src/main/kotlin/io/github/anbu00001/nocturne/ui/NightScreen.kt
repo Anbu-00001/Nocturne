@@ -1,29 +1,35 @@
 package io.github.anbu00001.nocturne.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,376 +41,358 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.anbu00001.nocturne.NocturneApp
 import io.github.anbu00001.nocturne.R
-import io.github.anbu00001.nocturne.core.ribbon.RibbonAxis
-import io.github.anbu00001.nocturne.core.ribbon.RibbonNight
-import io.github.anbu00001.nocturne.core.time.EveningWindow
-import io.github.anbu00001.nocturne.core.time.LocalClock
-import io.github.anbu00001.nocturne.data.NightEntity
-import io.github.anbu00001.nocturne.data.RibbonNights
-import io.github.anbu00001.nocturne.data.SleepReportEntity
+import io.github.anbu00001.nocturne.core.night.CueKind
+import io.github.anbu00001.nocturne.core.night.DrawnNight
+import io.github.anbu00001.nocturne.core.night.NightAxis
+import io.github.anbu00001.nocturne.core.night.NightCue
+import io.github.anbu00001.nocturne.core.night.NightCues
+import io.github.anbu00001.nocturne.draw.ColumnPainter
 import io.github.anbu00001.nocturne.tone.Brief
 import io.github.anbu00001.nocturne.tone.Tone
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import java.time.LocalDate
 
-/** One night on the Night screen. */
-data class ShownNight(
-    val ribbon: RibbonNight,
-    val noSleep: Boolean,
-    /** An estimate nobody has answered yet. */
-    val canConfirm: Boolean,
-    /** Answered by the user on this phone, so the answer can be taken back. */
-    val canUndo: Boolean,
-    /** On an unsure night, the model's second answer: the user picks instead of agreeing with the first. */
-    val rival: RibbonNight? = null,
-)
-
-data class NightState(
-    val loaded: Boolean = false,
-    val today: LocalDate = LocalDate.now(),
-    /** The evening window is open: the colours dim. */
-    val windowOpen: Boolean = false,
-    /** Tonight has no sleep yet and its window is open: the screen is about the evening, until a night is picked below. */
-    val evening: Boolean = false,
-    val night: ShownNight? = null,
-    val others: List<RibbonNight> = emptyList(),
-    val picked: Boolean = false,
-) {
-    companion object {
-        const val WEEK = 7
-
-        /**
-         * What to show of [nights], oldest first. [answers] holds taps the database has not caught up with, so a button
-         * answers at once although re-deriving every night takes a moment.
-         */
-        fun of(
-            nights: List<NightEntity>,
-            reports: Map<String, SleepReportEntity>,
-            now: Long,
-            offsetMinutes: Int,
-            picked: LocalDate? = null,
-            answers: Map<LocalDate, Boolean> = emptyMap(),
-        ): NightState {
-            val tonight = LocalClock.nightOf(now, offsetMinutes)
-            val today = LocalDate.ofEpochDay(Math.floorDiv(LocalClock.localMillis(now, offsetMinutes), LocalClock.DAY_MS))
-            val row = nights.lastOrNull { it.dateOfNight == tonight.toString() } ?: nights.lastOrNull()
-            val window = row?.let { EveningWindow(it.eveningWindowStartMinute, it.eveningWindowEndMinute) } ?: EveningWindow.PROVISIONAL
-            val open = window.contains(LocalClock.minuteOfDay(now, offsetMinutes))
-            val judged = nights.filter { RibbonNights.hasVerdict(it) && LocalDate.parse(it.dateOfNight) <= tonight }
-            val chosen = picked?.let { date -> judged.lastOrNull { it.dateOfNight == date.toString() } }
-            val shown = chosen ?: judged.lastOrNull()
-            val evening = open && chosen == null && shown?.dateOfNight != tonight.toString()
-            fun ribbon(n: NightEntity) = RibbonNights.bare(n).let { bare -> answers[bare.date]?.let { bare.copy(theirs = it) } ?: bare }
-            // The week the shown night is in, or the latest one while it still holds that night.
-            val end = shown?.let { s -> judged.indexOf(s).let { i -> if (judged.lastIndex - i < WEEK) judged.lastIndex else i } } ?: -1
-            val week = if (end < 0) emptyList() else judged.subList(maxOf(0, end - WEEK + 1), end + 1)
-            return NightState(
-                loaded = true,
-                today = today,
-                windowOpen = open,
-                evening = evening,
-                night = shown?.let { n -> shownNight(n, reports[n.dateOfNight], ribbon(n), answers) },
-                others = week.filter { evening || it != shown }.map(::ribbon).reversed(),
-                picked = chosen != null,
-            )
-        }
-
-        private fun shownNight(n: NightEntity, report: SleepReportEntity?, ribbon: RibbonNight, answers: Map<LocalDate, Boolean>): ShownNight {
-            val answered = answers[ribbon.date]
-            val canConfirm = answered == false || (answered == null && GlanceText.canConfirm(n, report))
-            return ShownNight(
-                ribbon = ribbon,
-                noSleep = n.noSleep,
-                canConfirm = canConfirm,
-                canUndo = answered == true || (answered == null && report != null),
-                rival = if (canConfirm) rivalOf(n, ribbon) else null,
-            )
-        }
-
-        /** The second answer, offered only where the first is a low-confidence guess at a sleep. */
-        fun rivalOf(n: NightEntity, ribbon: RibbonNight = RibbonNights.bare(n)): RibbonNight? {
-            val onset = n.rivalSleepOnset ?: return null
-            val wake = n.rivalWakeTime ?: return null
-            if (n.noSleep || n.confidence >= LOW_CONFIDENCE) return null
-            return ribbon.copy(onsetTs = onset, wakeTs = wake, theirs = false)
-        }
-    }
-}
-
-class NightViewModel(private val app: NocturneApp) : ViewModel() {
-    private val picked = MutableStateFlow<LocalDate?>(null)
-    private val answers = MutableStateFlow<Map<LocalDate, Boolean>>(emptyMap())
-    private val clock = flow {
-        while (true) {
-            emit(System.currentTimeMillis())
-            delay(LocalClock.MINUTE_MS)
-        }
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val state: StateFlow<NightState> = combine(clock, app.database.sleep().observeNights(), picked, answers, ::Inputs)
-        .mapLatest { (now, nights, date, taps) ->
-            val reports = app.database.sleep().reports().associateBy { it.dateOfNight }
-            val state = NightState.of(nights, reports, now, currentOffsetMinutes(now), date, taps)
-            val shown = state.night ?: return@mapLatest state
-            val withUse = nights.last { it.dateOfNight == shown.ribbon.date.toString() }.let { RibbonNights(app.database, app.deviceProfile.sleepConfig()).of(it) }
-            state.copy(night = shown.copy(ribbon = shown.ribbon.copy(use = withUse.use)))
-        }
-        .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NightState())
-
-    private data class Inputs(val now: Long, val nights: List<NightEntity>, val date: LocalDate?, val taps: Map<LocalDate, Boolean>)
-
-    fun pick(date: LocalDate?) {
-        picked.value = date
-    }
-
-    fun right(night: RibbonNight) = answer(night.date, true) { app.confirmSleepEstimate(night.date.toString()) }
-
-    fun choose(night: RibbonNight) {
-        val onset = night.onsetTs ?: return
-        val wake = night.wakeTs ?: return
-        app.chooseSleep(night.date.toString(), onset, wake, night.offsetMinutes)
-    }
-
-    fun undo(night: RibbonNight) = answer(night.date, false) { app.removeSleepReport(night.date.toString()) }
-
-    fun noSleep(night: RibbonNight) {
-        app.saveNoSleepReport(night.date.toString(), night.offsetMinutes)
-    }
-
-    fun save(date: LocalDate, onsetTs: Long, wakeTs: Long, offsetMinutes: Int, latency: Int?) {
-        app.saveSleepReport(date.toString(), onsetTs, wakeTs, offsetMinutes, latency)
-    }
-
-    /** Shows the tap at once and lets go of it when the database has it. */
-    private fun answer(date: LocalDate, theirs: Boolean, work: () -> kotlinx.coroutines.Job) {
-        answers.update { it + (date to theirs) }
-        work().invokeOnCompletion { answers.update { it - date } }
-    }
-}
-
+/** The night just gone, or one picked from the strip or the calendar. */
 @Composable
-fun NightScreen(app: NocturneApp, fixAtOnce: Boolean, onDetails: (LocalDate) -> Unit) {
-    val vm = viewModel { NightViewModel(app) }
-    val state by vm.state.collectAsStateWithLifecycle()
-    // The widget's pencil lands here with the night already open for fixing; saveable, so a rotation does not reopen it.
-    var fixing by rememberSaveable { mutableStateOf(fixAtOnce) }
-    val night = state.night
-    BackHandler(enabled = state.picked && !fixing) { vm.pick(null) }
-
-    if (fixing && night != null) {
-        FixNight(
-            app = app,
-            night = night.ribbon,
-            onSave = { onset, wake, latency ->
-                fixing = false
-                vm.save(night.ribbon.date, onset, wake, night.ribbon.offsetMinutes, latency)
-            },
-            onNoSleep = {
-                fixing = false
-                vm.noSleep(night.ribbon)
-            },
-            onCancel = { fixing = false },
-        )
-        return
-    }
+fun NightScreen(app: NocturneApp, vm: NightViewModel, state: NightState, top: Top, onFix: (LocalDate) -> Unit, onStory: (LocalDate) -> Unit) {
+    BackHandler(enabled = state.picked) { vm.pick(null) }
     NightContent(
         state = state,
+        top = top,
+        labels = app.labels::of,
         onRight = vm::right,
-        onChoose = vm::choose,
-        onFix = { fixing = true },
+        onFix = { state.night?.let { onFix(it.drawn.date) } },
         onUndo = vm::undo,
         onNoSleep = vm::noSleep,
         onPick = vm::pick,
-        onDetails = onDetails,
-        evening = { EveningPanel(app) },
+        onStory = onStory,
     )
 }
 
-/** Everything the Night screen draws, from [state] alone, so a test can draw it too. */
+/** Everything the screen draws, from [state] alone, so a test can draw it too. */
 @Composable
 fun NightContent(
     state: NightState,
-    onRight: (RibbonNight) -> Unit = {},
-    onChoose: (RibbonNight) -> Unit = {},
+    top: Top = Top(nightTitle(state)),
+    labels: (String) -> String = { it },
+    onRight: (DrawnNight) -> Unit = {},
     onFix: () -> Unit = {},
-    onUndo: (RibbonNight) -> Unit = {},
-    onNoSleep: (RibbonNight) -> Unit = {},
+    onUndo: (DrawnNight) -> Unit = {},
+    onNoSleep: (DrawnNight) -> Unit = {},
     onPick: (LocalDate) -> Unit = {},
-    onDetails: (LocalDate) -> Unit = {},
-    evening: @Composable () -> Unit = {},
+    onStory: (LocalDate) -> Unit = {},
 ) {
-    if (!state.loaded) return
     val scroll = rememberScrollState()
-    // A night picked at the bottom of the page is drawn at the top of it.
-    LaunchedEffect(state.night?.ribbon?.date, state.evening) { scroll.animateScrollTo(0) }
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp)) {
-        val night = state.night
-        when {
-            state.evening -> evening()
-            night == null -> Empty()
-            night.rival != null -> WhichNight(night.ribbon, night.rival, onRight, onChoose, onFix, onNoSleep)
-            else -> OneNight(night, onRight, onFix, onUndo, onDetails)
+    // A night picked at the bottom of the page is drawn at the top of it; the same one is come back to where it was left.
+    val date = state.night?.drawn?.date?.toString()
+    var read by rememberSaveable { mutableStateOf(date) }
+    LaunchedEffect(date) {
+        if (read != null && date != read) scroll.animateScrollTo(0)
+        read = date ?: read
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The sky takes what the rest leaves, so that on a common phone nothing has to be scrolled for.
+        val sky = (maxHeight - BELOW_THE_SKY).coerceIn(330.dp, 430.dp)
+        val wholeSky = (maxHeight - BELOW_AN_EMPTY_SKY).coerceAtLeast(330.dp)
+        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+            val night = state.night
+            when {
+                // Read in a moment; until then the sky is there already and only the night is missing from it.
+                !state.loaded -> UnderHead({ TopRow(top, onSky = true) }) { NightSky(null, sky, it) {} }
+                night == null -> Empty(wholeSky, top)
+                night.rival != null -> WhichNight(night.drawn, night.rival, top, onRight, onFix, onNoSleep)
+                else -> OneNight(night, sky, top, onRight, onFix, onUndo, onStory)
+            }
+            if (night != null) {
+                Cues(night, labels, Modifier.padding(horizontal = 20.dp)) { onStory(night.drawn.date) }
+                Spacer(Modifier.height(16.dp))
+                Week(state.week, night.drawn.date, onPick)
+            }
+            Spacer(Modifier.height(16.dp))
         }
-        if (state.others.isNotEmpty()) {
-            Spacer(Modifier.height(36.dp))
-            val axis = remember(state.others) { RibbonAxis.of(state.others) }
-            for (other in state.others) SmallNight(other, axis) { onPick(other.date) }
-        }
-        Spacer(Modifier.height(24.dp))
+        StatusStrip(if (state.night?.rival != null) palette.page else palette.sky[0]) { scroll.value }
     }
 }
 
+private val BELOW_THE_SKY = 366.dp
+private val BELOW_AN_EMPTY_SKY = 108.dp
+
 @Composable
-private fun Empty() {
-    Spacer(Modifier.height(36.dp))
-    Text(Brief.Night.EMPTY, style = MaterialTheme.typography.displaySmall)
-    Spacer(Modifier.height(8.dp))
-    Text(Brief.Night.EMPTY_HINT, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(36.dp))
-    Ribbon(null, RibbonAxis.USUAL, 64.dp)
-    Spacer(Modifier.height(8.dp))
-    HourAxis(RibbonAxis.USUAL)
+private fun Empty(sky: Dp, top: Top) {
+    val p = palette
+    UnderHead({ TopRow(top, onSky = true) }) { head ->
+        NightSky(null, sky, head, lit = true) {
+            Text(Brief.Night.EMPTY, color = Color(p.onSky), style = MaterialTheme.typography.titleLarge.copy(fontSize = skyScaled(22f)), textAlign = TextAlign.Center)
+        }
+    }
+    Text(
+        Brief.Night.EMPTY_HINT,
+        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 12.dp),
+        color = Color(p.soft), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
+    )
 }
 
 @Composable
-private fun OneNight(night: ShownNight, onRight: (RibbonNight) -> Unit, onFix: () -> Unit, onUndo: (RibbonNight) -> Unit, onDetails: (LocalDate) -> Unit) {
-    val ribbon = night.ribbon
-    val axis = remember(ribbon) { RibbonAxis.of(listOf(ribbon)) }
-    Spacer(Modifier.height(20.dp))
-    Text(if (night.noSleep) Brief.Night.NO_SLEEP else lengthText(ribbon), style = MaterialTheme.typography.displayLarge)
-    if (!night.noSleep) Text(rangeText(ribbon), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(32.dp))
-    val spoken = spokenNight(ribbon)
-    Column(
-        Modifier
-            .clickable(onClickLabel = Brief.Nav.DETAILS) { onDetails(ribbon.date) }
-            .semantics(mergeDescendants = true) { contentDescription = spoken },
-    ) {
-        Ribbon(ribbon, axis, 64.dp)
-        Spacer(Modifier.height(8.dp))
-        HourAxis(axis)
+private fun OneNight(night: ShownNight, sky: Dp, top: Top, onRight: (DrawnNight) -> Unit, onFix: () -> Unit, onUndo: (DrawnNight) -> Unit, onStory: (LocalDate) -> Unit) {
+    val drawn = night.drawn
+    val spoken = spokenNight(drawn)
+    UnderHead({ TopRow(top, onSky = true) }) { head ->
+        NightSky(
+            drawn, sky, head,
+            Modifier.clearAndSetSemantics {
+                contentDescription = spoken
+                onClick(Tone.Press.NIGHT) {
+                    onStory(drawn.date)
+                    true
+                }
+            }.clickable { onStory(drawn.date) },
+            // Someone who did not sleep left the light on.
+            lit = drawn.span == null,
+        ) { NightFigures(it, drawn) }
     }
-    Spacer(Modifier.height(28.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (night.canConfirm) {
-            Button(onClick = { onRight(ribbon) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-                Icon(painterResource(R.drawable.ic_check), contentDescription = null, Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(Brief.Night.RIGHT, style = MaterialTheme.typography.titleMedium)
+    if (largeText()) {
+        // The figures in the sky can grow no further, so they are written out below it as well.
+        Text(rangeText(drawn).ifEmpty { lengthText(drawn) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+    }
+    Answer(night, onRight, onFix, onUndo)
+}
+
+/** The question while it is open; the answer, and the way back out of it, once it was given. */
+@Composable
+private fun Answer(night: ShownNight, onRight: (DrawnNight) -> Unit, onFix: () -> Unit, onUndo: (DrawnNight) -> Unit) {
+    val p = palette
+    val drawn = night.drawn
+    AnimatedContent(
+        night.canConfirm,
+        Modifier.fillMaxWidth().animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "answer",
+    ) { open ->
+        if (open) {
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(Brief.Night.ASK, style = MaterialTheme.typography.titleLarge, color = Color(p.ink))
+                Spacer(Modifier.height(12.dp))
+                // "Yes" to a night without sleep could mean either; the button says what it will keep.
+                val yes = if (drawn.span == null) Brief.Night.DID_NOT_SLEEP else Brief.Night.YES
+                if (drawn.span == null && largeText(above = 1.15f)) {
+                    MainButton(yes, Modifier.fillMaxWidth()) { onRight(drawn) }
+                    Spacer(Modifier.height(10.dp))
+                    QuietButton(Brief.Night.FIX, Modifier.fillMaxWidth(), onFix)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MainButton(yes, Modifier.weight(1.8f)) { onRight(drawn) }
+                        QuietButton(Brief.Night.FIX, Modifier.weight(1f), onFix)
+                    }
+                }
+            }
+        } else {
+            // Undo stands where Fix stood and not under Yes, so a second tap on Yes takes nothing back.
+            Row(Modifier.padding(start = 24.dp, end = 12.dp, bottom = 8.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(Color(p.accent)), contentAlignment = Alignment.Center) {
+                    Symbol(R.drawable.ic_check, size = 18.dp, tint = p.onAccent)
+                }
+                Text(Brief.Night.SAVED, Modifier.weight(1f).padding(horizontal = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium, color = Color(p.ink))
+                if (night.canUndo) TextButton({ onUndo(drawn) }, Modifier.heightIn(min = 48.dp)) { Text(Brief.Night.UNDO, style = MaterialTheme.typography.titleMedium) }
+                TextButton(onFix, Modifier.heightIn(min = 48.dp)) { Text(Brief.Night.FIX, style = MaterialTheme.typography.titleMedium) }
             }
         }
-        QuietButton(Brief.Night.FIX, Modifier.weight(1f), onFix)
-        if (night.canUndo) QuietButton(Brief.Night.UNDO, Modifier.weight(1f)) { onUndo(ribbon) }
-    }
-    TextButton(onClick = { onDetails(ribbon.date) }, Modifier.padding(top = 4.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-        Text(Brief.Nav.DETAILS, Modifier.widthIn(min = 58.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+/**
+ * An unsure night: two readings of it side by side, each its own small sky. Earliest first and not likeliest first, because
+ * the order must not hint at an answer; estimates both, but with definite ends, because each is an answer to agree with.
+ */
 @Composable
 private fun WhichNight(
-    first: RibbonNight,
-    second: RibbonNight,
-    onRight: (RibbonNight) -> Unit,
-    onChoose: (RibbonNight) -> Unit,
+    first: DrawnNight,
+    second: DrawnNight,
+    top: Top,
+    onRight: (DrawnNight) -> Unit,
     onFix: () -> Unit,
-    onNoSleep: (RibbonNight) -> Unit,
+    onNoSleep: (DrawnNight) -> Unit,
 ) {
-    val axis = remember(first, second) { RibbonAxis.of(listOf(first, second)) }
-    Spacer(Modifier.height(28.dp))
-    Text(Brief.Night.WHICH, style = MaterialTheme.typography.displaySmall)
-    Spacer(Modifier.height(28.dp))
-    // Earliest first, not likeliest first: the order must not hint at an answer.
-    for (option in listOf(first, second).sortedBy { it.onsetTs }) {
-        OutlinedCard(
-            onClick = { if (option === first) onRight(first) else onChoose(option) },
-            shape = RoundedCornerShape(22.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
-        ) {
-            Column(Modifier.padding(20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(rangeText(option), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                    Text(lengthText(option), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Spacer(Modifier.height(14.dp))
-                // Drawn crisp: each card is an answer to agree with, not an estimate of one.
-                Ribbon(option.copy(theirs = true, use = emptyList()), axis, 32.dp, Modifier.clearAndSetSemantics { })
+    val p = palette
+    TopRow(top, onSky = false)
+    Text(Brief.Night.WHICH, Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp), style = MaterialTheme.typography.headlineSmall, color = Color(p.ink))
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val axis = remember(first, second) { NightAxis.of(listOf(first, second)) }
+        for (option in listOf(first, second).sortedBy { it.onsetTs }) {
+            val pick = { onRight(option) }
+            Column(
+                Modifier.weight(1f).fillMaxHeight().clip(CardShape).background(Color(p.lane)).clickable(role = Role.Button, onClick = pick)
+                    .clearAndSetSemantics {
+                        contentDescription = spokenNight(option)
+                        role = Role.Button
+                        onClick(Tone.Press.CHOOSE) {
+                            pick()
+                            true
+                        }
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                SmallSky(option, listOf(first, second), axis, 142.dp)
+                Text(rangeText(option), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.titleSmall, color = Color(p.ink), textAlign = TextAlign.Center)
+                Spacer(Modifier.height(12.dp).weight(1f))
+                Box(
+                    Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp).fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(Color(p.accent)).padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(Brief.Night.THIS_ONE, style = MaterialTheme.typography.titleMedium, color = Color(p.onAccent), textAlign = TextAlign.Center) }
             }
         }
     }
-    Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        QuietButton(Brief.Night.NEITHER, Modifier.weight(1f), onFix)
-        QuietButton(Brief.Night.NO_SLEEP, Modifier.weight(1f)) { onNoSleep(first) }
+    val under = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp)
+    if (largeText()) {
+        Column(under, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            QuietButton(Brief.Night.NEITHER, Modifier.fillMaxWidth(), onFix)
+            QuietButton(Brief.Night.DID_NOT_SLEEP, Modifier.fillMaxWidth()) { onNoSleep(first) }
+        }
+    } else {
+        Row(under, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            QuietButton(Brief.Night.NEITHER, Modifier.weight(1f), onFix)
+            QuietButton(Brief.Night.DID_NOT_SLEEP, Modifier.weight(1.4f)) { onNoSleep(first) }
+        }
     }
 }
 
+/** The arc of one of [both] with its length, for half the width of the screen. */
 @Composable
-fun QuietButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = 56.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-        Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+private fun SmallSky(night: DrawnNight, both: List<DrawnNight>, axis: NightAxis, height: Dp) {
+    val p = palette
+    val fonts = rememberFonts()
+    val shown = remember(night) { ArcNight.reading(night) }
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
+        val density = LocalDensity.current
+        val place = remember(maxWidth, height, axis, density) {
+            with(density) { SkyPlace(maxWidth.toPx(), height.toPx() + 22.dp.toPx(), 10.dp.toPx(), axis, this.density, widest = 64f, discDp = 19f, lift = 20f) }
+        }
+        Box(Modifier.fillMaxSize().nightSky(p, fonts, place, lit = false, labels = emptySet(), ground = p.lane) { shown })
+        Box(Modifier.fillMaxWidth().height(with(density) { (place.arc.cy + 2.dp.toPx()).toDp() }), contentAlignment = Alignment.BottomCenter) {
+            // Alike in both, so that neither seems to weigh more.
+            LengthInside(place, night, both, 20f, above = -2 * density.density)
+        }
     }
 }
 
+/**
+ * What the night can be recognised by: the last app and the first, the alarm, a look at the phone in between. It answers
+ * "is this right?" better than a figure can, and leads to the whole story.
+ */
 @Composable
-private fun SmallNight(night: RibbonNight, axis: RibbonAxis, onClick: () -> Unit) {
-    val spoken = "${formatNight(night.date.toString())}. ${spokenNight(night)}"
+private fun Cues(night: ShownNight, labels: (String) -> String, modifier: Modifier, onStory: () -> Unit) {
+    val p = palette
+    val most = if (largeText()) 2 else CUES
+    val cues = remember(night.cues, most) { NightCues.foremost(night.cues, most) }
+    val offset = night.drawn.offsetMinutes
+    val spoken = if (cues.isEmpty()) Brief.Nav.STORY else cues.joinToString(". ") { cueSpoken(it, offset, labels) }
     Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .clearAndSetSemantics { contentDescription = spoken }
-            .heightIn(min = 32.dp),
+        modifier.fillMaxWidth().clip(CardShape).background(Color(p.lane)).clickable(onClick = onStory)
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                role = Role.Button
+                onClick(Tone.Press.NIGHT) {
+                    onStory()
+                    true
+                }
+            }
+            .heightIn(min = 56.dp).padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(dayLetter(night.date), Modifier.width(26.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Ribbon(night, axis, 14.dp, color = MaterialTheme.colorScheme.primaryContainer)
+        if (cues.isEmpty()) {
+            Text(Brief.Nav.STORY, Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.titleSmall, color = Color(p.ink))
+        } else {
+            for (cue in cues) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    CueSymbol(cue, 24.dp)
+                    Text(clockText(cue.ts, offset), style = MaterialTheme.typography.labelMedium, color = Color(p.ink), maxLines = 1)
+                }
+            }
+        }
+        Onward()
     }
 }
 
-fun lengthText(night: RibbonNight): String {
-    val onset = night.onsetTs ?: return Brief.Night.NO_SLEEP
-    val wake = night.wakeTs ?: return Brief.Night.NO_SLEEP
-    return Tone.duration(wake - onset)
+private const val CUES = 4
+
+@Composable
+fun CueSymbol(cue: NightCue, size: Dp) {
+    val app = cue.packageName
+    if (app != null) AppSymbol(app, size, null) else Symbol(cueIcon(cue.kind), size = size, tint = palette.accent)
 }
 
-fun rangeText(night: RibbonNight): String {
-    val onset = night.onsetTs ?: return ""
-    val wake = night.wakeTs ?: return ""
-    return Brief.range(clockText(onset, night.offsetMinutes), clockText(wake, night.offsetMinutes))
+fun cueIcon(kind: CueKind): Int = when (kind) {
+    CueKind.LAPTOP -> R.drawable.ic_laptop
+    CueKind.MUSIC -> R.drawable.ic_music
+    CueKind.CHARGER -> R.drawable.ic_charge
+    CueKind.CLOCK -> R.drawable.ic_clock
+    CueKind.GOOD_NIGHT -> R.drawable.ic_moon
+    CueKind.PHONE -> R.drawable.ic_phone
+    CueKind.ALARM -> R.drawable.ic_bell
+    CueKind.LAST_APP, CueKind.FIRST_APP -> R.drawable.ic_app
 }
 
-/** A ribbon for a screen reader: the soft and the crisp edge in words. */
-fun spokenNight(night: RibbonNight): String {
-    val onset = night.onsetTs ?: return Brief.Night.NO_SLEEP
-    val wake = night.wakeTs ?: return Brief.Night.NO_SLEEP
-    val from = clockText(onset, night.offsetMinutes)
-    val to = clockText(wake, night.offsetMinutes)
-    return if (night.theirs) Tone.Sleep.reported(from, to) else Tone.Widget.estimated(from, to, confidenceLabel(night.confidence.toFloat()))
+/** Seven days in a row, each a column from evening to morning; the shown one is lifted out. Later nights lie lower. */
+@Composable
+fun Week(week: List<WeekDay>, shown: LocalDate, onPick: (LocalDate) -> Unit) {
+    val p = palette
+    val axis = remember(week) { NightAxis.of(week.mapNotNull { it.night }) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        for (day in week) {
+            val on = day.date == shown
+            val night = day.night
+            val spoken = "${formatNight(day.date.toString())}. ${night?.let(::spokenNight) ?: Brief.Night.NOTHING}"
+            Column(
+                Modifier.weight(1f).clip(CardShape)
+                    .then(if (night != null) Modifier.clickable { onPick(day.date) } else Modifier)
+                    .clearAndSetSemantics {
+                        contentDescription = spoken
+                        selected = on
+                        if (night != null) onClick {
+                            onPick(day.date)
+                            true
+                        }
+                    }
+                    .padding(horizontal = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Canvas(
+                    Modifier.fillMaxWidth().height(COLUMN).clip(CircleShape).background(Color(if (on) p.laneOn else p.lane))
+                        .then(if (on) Modifier.border(2.dp, Color(p.accent), CircleShape) else Modifier),
+                ) {
+                    drawIntoCanvas { canvas ->
+                        val columns = ColumnPainter(p, axis, 8.dp.toPx(), size.height - 8.dp.toPx(), density)
+                        if (night?.span != null) columns.night(canvas.nativeCanvas, size.width / 2, 16.dp.toPx(), night) else columns.nothing(canvas.nativeCanvas, size.width / 2)
+                    }
+                }
+                Text(
+                    dayLetter(day.date),
+                    Modifier.padding(top = 4.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                    color = Color(if (on) p.ink else p.soft),
+                )
+            }
+        }
+    }
 }
+
+private val COLUMN = 124.dp

@@ -4,12 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,14 +23,10 @@ import io.github.anbu00001.nocturne.NocturneApp
 import io.github.anbu00001.nocturne.core.reflect.GapLabel
 import io.github.anbu00001.nocturne.core.reflect.PhoneDownGap
 import io.github.anbu00001.nocturne.core.time.LocalClock
-import io.github.anbu00001.nocturne.data.Reflections
 import io.github.anbu00001.nocturne.tone.Tone
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 @Composable
 private fun LabelButtons(onLabel: (GapLabel) -> Unit) {
@@ -43,14 +34,14 @@ private fun LabelButtons(onLabel: (GapLabel) -> Unit) {
         for (row in GapLabel.entries.chunked(2)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (label in row) {
-                    OutlinedButton(onClick = { onLabel(label) }, modifier = Modifier.weight(1f)) { Text(Tone.Reflect.label(label), maxLines = 1) }
+                    QuietButton(Tone.Reflect.label(label), Modifier.weight(1f)) { onLabel(label) }
                 }
             }
         }
     }
 }
 
-/** Rule 5 in Details: the week's labelled time, and a quiet way to label the gaps no card asked about. */
+/** Rule 5, in Patterns: the week's labelled time, and a quiet way to label the gaps no card asked about. */
 @Composable
 fun GapsSection(app: NocturneApp) {
     var unlabelled by remember { mutableStateOf<List<PhoneDownGap>?>(null) }
