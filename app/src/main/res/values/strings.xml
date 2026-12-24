@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only what the system reads before any code of Nocturne runs. The words are those of Brief.Widget; WidgetsTest compares them. -->
+<resources>
+    <string name="widget_night">Last night</string>
+    <string name="widget_night_description">Check last night with one tap.</string>
+    <string name="widget_day">How was today?</string>
+    <string name="widget_day_description">Two taps, then your week in faces.</string>
+    <string name="widget_month">Four weeks</string>
+    <string name="widget_month_description">Your last four weeks of nights.</string>
+    <string name="widget_moon">Good night</string>
+    <string name="widget_moon_description">One tap as you put the phone down.</string>
+</resources>

@@ -132,7 +132,7 @@ class LightSamplerService : Service() {
             PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
         }
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(applicationInfo.icon)
+            .setSmallIcon(R.drawable.ic_light)
             .setContentTitle(Tone.Light.NOTIFICATION_TITLE)
             .setContentText(Tone.Light.NOTIFICATION_TEXT)
             .setOngoing(true)

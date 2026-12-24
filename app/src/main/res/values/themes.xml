@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only what shows before Compose draws: the top of the app's own sky, so opening it at night is not a white flash. -->
+<resources>
+    <color name="sky_top">#33203F</color>
+    <style name="Nocturne" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sky_top</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
